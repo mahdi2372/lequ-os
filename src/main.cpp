@@ -268,7 +268,10 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     spotlightIdx.BuildAsync();
 
     WallpaperHost wallpaper;
-    wallpaper.Init(hInst, &d3d, cfg, hw);
+    bool wallpaperReady = false;
+    if (cfg.liveWallpaper) {
+        wallpaperReady = wallpaper.Init(hInst, &d3d, cfg, hw);
+    }
 
     WindowGlassifier glassifier;
     glassifier.Start(cfg, activeTheme, hw);
@@ -278,6 +281,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
 
     bool running = true;
     bool restoringExit = false;
+    bool cachedZeroFlash = BootPersistence::IsZeroFlashShellEnabled();
 
     // Declare UI controllers
     TopBarWindow topBar;
@@ -293,8 +297,20 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     auto applyLiveConfig = [&]() {
         activeTheme = ResolveActiveTheme(cfg);
         SaveConfig(cfg);
+        if (cfg.liveWallpaper && !cfg.gamingFocusMode) {
+            if (!wallpaperReady) wallpaperReady = wallpaper.Init(hInst, &d3d, cfg, hw);
+        } else if (wallpaperReady) {
+            wallpaper.Shutdown();
+            wallpaperReady = false;
+        }
         audio.SetLoopbackEnabled(cfg.musicReactive && !cfg.gamingFocusMode && EffectiveTier(cfg, hw) != RenderTier::UltraEco);
         SystemThemer::ApplySystemTheme(cfg, activeTheme, hw);
+        if (!cfg.liveWallpaper && cfg.syncNativeWallpaper) {
+            ThemePreset snapTheme = activeTheme;
+            std::thread([snapTheme]() {
+                SystemThemer::SyncNativeWallpaperAndLockScreen(snapTheme, 1280, 720);
+            }).detach();
+        }
         glassifier.UpdateSettings(cfg, activeTheme, hw);
         dock.SyncPins(cfg);
     };
@@ -417,7 +433,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         },
         [&](bool enable) {
             bool ok = BootPersistence::EnableZeroFlashShell(enable, true);
-            cfg.zeroFlashShellBoot = BootPersistence::IsZeroFlashShellEnabled();
+            cachedZeroFlash = BootPersistence::IsZeroFlashShellEnabled();
+            cfg.zeroFlashShellBoot = cachedZeroFlash;
             SaveConfig(cfg);
             topBar.ShowOsdToast(ok
                 ? (cfg.zeroFlashShellBoot ? L"Zero-Flash Shell Boot Enabled" : L"Zero-Flash Shell Boot Disabled")
@@ -484,11 +501,17 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     TelemetryStats stats{};
     stats.totalRamGB = static_cast<float>(hw.totalRamMB) / 1024.0f;
 
-    // Hot corner state
+    // Hot corner state & self CPU <3% budget guard
     int activeCorner = -1;
     float cornerDwell = 0.0f;
     bool cornerFired = false;
     std::wstring lastExternalProc;
+    float selfCpuPct = 0.0f;
+    int budgetExtraSleepMs = 0;
+    ULONGLONG prevProcKernel = 0, prevProcUser = 0;
+    LARGE_INTEGER prevSelfWall = lastTick;
+    bool hasPrevSelf = false;
+    float selfBudgetTimer = 0.0f;
 
     while (running) {
         MSG msg{};
@@ -506,12 +529,13 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         QueryPerformanceCounter(&now);
         float dt = static_cast<float>(now.QuadPart - lastTick.QuadPart) / std::max<LONGLONG>(1, freq.QuadPart);
         lastTick = now;
-        dt = std::clamp(dt, 0.001f, 0.05f);
+        dt = std::clamp(dt, 0.001f, 0.25f);
         totalTime += dt;
 
-        // 1-second telemetry & external app tracker (SMTC runs non-blocking in AudioEngine thread)
+        // 1.5-second telemetry, self CPU <3% limiter, and external app tracker
         slowSampleTimer += dt;
-        if (slowSampleTimer >= 1.0f) {
+        selfBudgetTimer += dt;
+        if (slowSampleTimer >= 1.5f) {
             float sampleDt = slowSampleTimer;
             slowSampleTimer = 0.0f;
 
@@ -529,6 +553,36 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
                 if (!pn.empty() && pn != L"lequos.exe" && pn != L"explorer.exe") {
                     lastExternalProc = std::move(pn);
                 }
+            }
+        }
+
+        if (selfBudgetTimer >= 1.5f) {
+            selfBudgetTimer = 0.0f;
+            FILETIME ct{}, et{}, kt{}, ut{};
+            if (GetProcessTimes(GetCurrentProcess(), &ct, &et, &kt, &ut)) {
+                auto toU64 = [](FILETIME f) -> ULONGLONG {
+                    return (static_cast<ULONGLONG>(f.dwHighDateTime) << 32) | f.dwLowDateTime;
+                };
+                ULONGLONG k = toU64(kt), u = toU64(ut);
+                double wallSec = static_cast<double>(now.QuadPart - prevSelfWall.QuadPart) / std::max<LONGLONG>(1, freq.QuadPart);
+                if (hasPrevSelf && wallSec > 0.2) {
+                    double cpuSec = static_cast<double>((k - prevProcKernel) + (u - prevProcUser)) / 10000000.0;
+                    selfCpuPct = static_cast<float>((cpuSec / (wallSec * std::max(1u, hw.cpuCores))) * 100.0);
+                    if (selfCpuPct > 2.2f) {
+                        budgetExtraSleepMs = std::min(180, budgetExtraSleepMs + 25);
+                        if (selfCpuPct > 2.8f && cfg.liveWallpaper && wallpaperReady) {
+                            wallpaper.Shutdown();
+                            wallpaperReady = false;
+                            cfg.liveWallpaper = false;
+                        }
+                    } else if (selfCpuPct < 1.5f && budgetExtraSleepMs > 0) {
+                        budgetExtraSleepMs = std::max(0, budgetExtraSleepMs - 10);
+                    }
+                }
+                prevProcKernel = k;
+                prevProcUser = u;
+                prevSelfWall = now;
+                hasPrevSelf = true;
             }
         }
 
@@ -591,21 +645,30 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         const AudioBands bands = audio.GetBands();
         const NowPlayingInfo media = audio.GetNowPlaying();
 
-        wallpaper.RenderTick(dt, totalTime, cfg, activeTheme, hw, bands);
+        if (cfg.liveWallpaper && wallpaperReady) {
+            wallpaper.RenderTick(dt, totalTime, cfg, activeTheme, hw, bands);
+        }
         topBar.UpdateAndRender(dt, totalTime, cfg, activeTheme, hw, bands, media, stats.cpuPct, stats.ramPct);
         dock.UpdateAndRender(dt, totalTime, cfg, activeTheme, hw);
         controlCenter.UpdateAndRender(dt, cfg, activeTheme, hw);
         spotlightWin.Render(totalTime, activeTheme, hw);
         widgetsOverlay.UpdateAndRender(dt, totalTime, cfg, activeTheme, stats, media);
         shellOverlay.UpdateAndRender(dt, totalTime, cfg, activeTheme, hw, media);
-        studio.UpdateAndRender(totalTime, cfg, activeTheme, hw, wallpaper.AverageGpuFrameMs(),
-                               stats.cpuPct, stats.ramPct, BootPersistence::IsZeroFlashShellEnabled(),
-                               wallpaper.IsOccludedPaused(), lastExternalProc);
+        studio.UpdateAndRender(totalTime, cfg, activeTheme, hw, wallpaperReady ? wallpaper.AverageGpuFrameMs() : 0.0,
+                               stats.cpuPct, stats.ramPct, cachedZeroFlash,
+                               wallpaperReady ? wallpaper.IsOccludedPaused() : true, lastExternalProc, selfCpuPct);
         trafficLights.UpdateAndRender(cfg, activeTheme);
         snapper.Update(cfg, activeTheme, topBar.IsVisible(), dock.IsVisible());
 
-        // Gentle cooperative frame sleep (16ms active, 32ms when wallpaper occluded/Eco)
-        Sleep(wallpaper.IsOccludedPaused() ? 30 : 14);
+        // Event-driven wait: wakes immediately on user input/hover, sleeps ~115ms+ at rest (<0.3% idle CPU)
+        const bool activeAnim = dock.IsAnimating() || topBar.IsAnimating() ||
+                                (shellOverlay.Mode() != ShellMode::Closed) ||
+                                ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0);
+        DWORD waitMs = activeAnim
+            ? 16
+            : ((cfg.liveWallpaper && wallpaperReady && !wallpaper.IsOccludedPaused() && !cfg.gamingFocusMode) ? 33 : 115);
+        waitMs += static_cast<DWORD>(budgetExtraSleepMs);
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, waitMs, QS_ALLINPUT);
     }
 
     // Clean shutdown
@@ -620,7 +683,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     dock.Shutdown();
     topBar.Shutdown();
     snapper.Shutdown();
-    wallpaper.Shutdown();
+    if (wallpaperReady) wallpaper.Shutdown();
     audio.Shutdown();
     glassifier.StopAndRestore();
 

@@ -235,7 +235,7 @@ void StudioWindow::HandleClick(int dipX, int dipY, AppConfig& cfg) {
         // Toggles (y = 310..440)
         if (dipY >= 312 && dipY <= 348 && dipX >= 212 && dipX <= 448) { cfg.autoPauseFullscreen = !cfg.autoPauseFullscreen; }
         else if (dipY >= 312 && dipY <= 348 && dipX >= 460 && dipX <= 698) { cfg.musicReactive = !cfg.musicReactive; }
-        else if (dipY >= 358 && dipY <= 394 && dipX >= 212 && dipX <= 448) { cfg.clickRipples = !cfg.clickRipples; }
+        else if (dipY >= 358 && dipY <= 394 && dipX >= 212 && dipX <= 448) { cfg.liveWallpaper = !cfg.liveWallpaper; }
         else if (dipY >= 358 && dipY <= 394 && dipX >= 460 && dipX <= 698) { cfg.gamingFocusMode = !cfg.gamingFocusMode; }
         else return;
         if (cb_.onConfigChanged) cb_.onConfigChanged();
@@ -317,12 +317,13 @@ void StudioWindow::HandleClick(int dipX, int dipY, AppConfig& cfg) {
 
 void StudioWindow::UpdateAndRender(float totalTime, AppConfig& cfg, const ThemePreset& theme, const HardwareInfo& hw,
                                    double avgGpuMs, float cpuPct, float ramPct, bool zeroFlashActive, bool occluded,
-                                   const std::wstring& lastExternalProc) {
+                                   const std::wstring& lastExternalProc, float selfCpuPct) {
     boundCfg_ = &cfg;
     zeroFlashActive_ = zeroFlashActive;
     lastGpuMs_ = avgGpuMs;
     lastCpu_ = cpuPct;
     lastRam_ = ramPct;
+    lastSelfCpu_ = selfCpuPct;
     lastOccluded_ = occluded;
     if (!lastExternalProc.empty()) lastExternalProc_ = lastExternalProc;
 
@@ -419,9 +420,10 @@ void StudioWindow::UpdateAndRender(float totalTime, AppConfig& cfg, const ThemeP
         glass_->DrawTextStr(hwBuf, { 226.0f, 76.0f, 684.0f, 126.0f }, 12.0f, DWRITE_FONT_WEIGHT_MEDIUM, textMain);
 
         wchar_t statBuf[128];
-        std::swprintf(statBuf, 128, L"Live GPU Shader: %.2f ms%s   |   CPU: %.0f%%   |   RAM: %.0f%%",
-                      lastGpuMs_, lastOccluded_ ? L" (Occlusion Paused 0%)" : L"", lastCpu_, lastRam_);
-        glass_->DrawTextStr(statBuf, { 212.0f, 144.0f, 698.0f, 174.0f }, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, theme.accentGlow);
+        std::swprintf(statBuf, 128, L"Lequ CPU: %.2f%% (<3%% Cap)  |  PC CPU: %.0f%%  |  RAM: %.0f%%  |  Shader: %s",
+                      lastSelfCpu_, lastCpu_, lastRam_,
+                      cfg.liveWallpaper ? (lastOccluded_ ? L"Paused" : L"Live") : L"Static (0% GPU)");
+        glass_->DrawTextStr(statBuf, { 212.0f, 144.0f, 698.0f, 174.0f }, 12.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, theme.accentGlow);
 
         const wchar_t* tierLabels[] = { L"Auto", L"Eco", L"Lite", L"Balanced", L"Ultra" };
         const RenderTier tiers[] = { RenderTier::Auto, RenderTier::UltraEco, RenderTier::Lite, RenderTier::Balanced, RenderTier::Ultra };
@@ -437,7 +439,7 @@ void StudioWindow::UpdateAndRender(float totalTime, AppConfig& cfg, const ThemeP
         glass_->DrawGlassButton({ 460.0f, 312.0f, 698.0f, 348.0f }, 11.0f,
                                 cfg.musicReactive ? L"WASAPI Audio Beat: ON" : L"WASAPI Audio Beat: OFF", theme, false, cfg.musicReactive, 12.0f);
         glass_->DrawGlassButton({ 212.0f, 358.0f, 448.0f, 394.0f }, 11.0f,
-                                cfg.clickRipples ? L"Click Water Ripples: ON" : L"Click Water Ripples: OFF", theme, false, cfg.clickRipples, 12.0f);
+                                cfg.liveWallpaper ? L"Live Wallpaper: ON" : L"Live Wallpaper: OFF (Static)", theme, false, cfg.liveWallpaper, 12.0f);
         glass_->DrawGlassButton({ 460.0f, 358.0f, 698.0f, 394.0f }, 11.0f,
                                 cfg.gamingFocusMode ? L"Gaming Focus Mode: ON" : L"Gaming Focus Mode: OFF", theme, false, cfg.gamingFocusMode, 12.0f);
     } else if (activeTab_ == 2) {

@@ -397,17 +397,29 @@ public:
         if (src_.compare(pos_, 4, "true") == 0) {
             pos_ += 4;
             out = JsonVal{}; out.type = JsonVal::Bool; out.b = true;
-            return true;
+            if (loadedVer < 3) {
+        outCfg.liveWallpaper = false;
+        outCfg.syncNativeWallpaper = true;
+    }
+    return true;
         }
         if (src_.compare(pos_, 5, "false") == 0) {
             pos_ += 5;
             out = JsonVal{}; out.type = JsonVal::Bool; out.b = false;
-            return true;
+            if (loadedVer < 3) {
+        outCfg.liveWallpaper = false;
+        outCfg.syncNativeWallpaper = true;
+    }
+    return true;
         }
         if (src_.compare(pos_, 4, "null") == 0) {
             pos_ += 4;
             out = JsonVal{}; out.type = JsonVal::Null;
-            return true;
+            if (loadedVer < 3) {
+        outCfg.liveWallpaper = false;
+        outCfg.syncNativeWallpaper = true;
+    }
+    return true;
         }
         if (c == '-' || std::isdigit(static_cast<unsigned char>(c))) {
             size_t start = pos_;
@@ -421,7 +433,11 @@ public:
             out = JsonVal{};
             out.type = JsonVal::Num;
             out.n = std::strtod(src_.substr(start, pos_ - start).c_str(), nullptr);
-            return true;
+            if (loadedVer < 3) {
+        outCfg.liveWallpaper = false;
+        outCfg.syncNativeWallpaper = true;
+    }
+    return true;
         }
         return false;
     }
@@ -458,6 +474,10 @@ bool DeserializeThemePresetJson(const std::string& json, ThemePreset& outPreset)
     JsonVal root;
     if (!p.Parse(root) || root.type != JsonVal::Obj) return false;
     ReadThemeFromObj(root, outPreset);
+    if (loadedVer < 3) {
+        outCfg.liveWallpaper = false;
+        outCfg.syncNativeWallpaper = true;
+    }
     return true;
 }
 
@@ -471,6 +491,7 @@ std::string SerializeConfigJson(const AppConfig& cfg) {
     WriteThemeBody(os, cfg.customTheme, "    ");
     os << "  },\n";
     os << "  \"preferredTier\": " << static_cast<int>(cfg.preferredTier) << ",\n";
+    os << "  \"liveWallpaper\": " << (cfg.liveWallpaper ? "true" : "false") << ",\n";
     os << "  \"autoDayNight\": " << (cfg.autoDayNight ? "true" : "false") << ",\n";
     os << "  \"musicReactive\": " << (cfg.musicReactive ? "true" : "false") << ",\n";
     os << "  \"clickRipples\": " << (cfg.clickRipples ? "true" : "false") << ",\n";
@@ -541,7 +562,7 @@ bool DeserializeConfigJson(const std::string& json, AppConfig& outCfg) {
 
     PopulateDefaultConfig(outCfg);
     int loadedVer = root.IntVal("configVersion", 1);
-    outCfg.configVersion = 2;
+    outCfg.configVersion = 3;
     outCfg.activeThemeId = root.WStr("activeThemeId", outCfg.activeThemeId);
     outCfg.useCustomTheme = root.BoolVal("useCustomTheme", outCfg.useCustomTheme);
     if (const JsonVal* ct = root.Get("customTheme"); ct && ct->type == JsonVal::Obj) {
@@ -550,6 +571,7 @@ bool DeserializeConfigJson(const std::string& json, AppConfig& outCfg) {
 
     int tier = root.IntVal("preferredTier", static_cast<int>(outCfg.preferredTier));
     outCfg.preferredTier = static_cast<RenderTier>(std::clamp(tier, -1, 3));
+    outCfg.liveWallpaper = root.BoolVal("liveWallpaper", outCfg.liveWallpaper);
     outCfg.autoDayNight = root.BoolVal("autoDayNight", outCfg.autoDayNight);
     outCfg.musicReactive = root.BoolVal("musicReactive", outCfg.musicReactive);
     outCfg.clickRipples = root.BoolVal("clickRipples", outCfg.clickRipples);
@@ -631,6 +653,10 @@ bool DeserializeConfigJson(const std::string& json, AppConfig& outCfg) {
             if (pin.title == L"Edge") pin.title = L"Safari";
         }
     }
+    if (loadedVer < 3) {
+        outCfg.liveWallpaper = false;
+        outCfg.syncNativeWallpaper = true;
+    }
     return true;
 }
 
@@ -662,6 +688,10 @@ bool LoadConfig(AppConfig& outCfg) {
     if (!DeserializeConfigJson(ss.str(), outCfg)) {
         PopulateDefaultConfig(outCfg);
         return false;
+    }
+    if (loadedVer < 3) {
+        outCfg.liveWallpaper = false;
+        outCfg.syncNativeWallpaper = true;
     }
     return true;
 }

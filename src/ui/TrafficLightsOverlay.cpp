@@ -129,7 +129,13 @@ void TrafficLightsOverlay::UpdateAndRender(const AppConfig& cfg, const ThemePres
     }
 
     HWND fg = GetForegroundWindow();
-    if (!IsEligibleTarget(fg)) {
+    ULONGLONG nowTick = GetTickCount64();
+    if (fg != lastCheckedFg_ || (nowTick - lastRecheckTick_ > 600)) {
+        lastCheckedFg_ = fg;
+        lastRecheckTick_ = nowTick;
+        lastCheckedEligible_ = IsEligibleTarget(fg);
+    }
+    if (!lastCheckedEligible_ || !IsWindow(fg) || IsIconic(fg)) {
         if (IsWindowVisible(hwnd_)) ShowWindow(hwnd_, SW_HIDE);
         trackedTarget_ = nullptr;
         return;

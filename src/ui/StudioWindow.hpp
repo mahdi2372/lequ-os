@@ -29,7 +29,7 @@ public:
 
     void UpdateAndRender(float totalTime, AppConfig& cfg, const ThemePreset& theme, const HardwareInfo& hw,
                          double avgGpuMs, float cpuPct, float ramPct, bool zeroFlashActive, bool occluded,
-                         const std::wstring& lastExternalProc = L"");
+                         const std::wstring& lastExternalProc = L"", float selfCpuPct = 0.0f);
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -54,6 +54,7 @@ private:
     double lastGpuMs_ = 0.0;
     float lastCpu_ = 0.0f;
     float lastRam_ = 0.0f;
+    float lastSelfCpu_ = 0.0f;
     bool lastOccluded_ = false;
     float perfRedrawTimer_ = 0.0f;
     std::wstring lastExternalProc_;

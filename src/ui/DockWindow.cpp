@@ -417,7 +417,7 @@ void DockWindow::UpdateAndRender(float dt, float totalTime, const AppConfig& cfg
     }
 
     runningCheckTimer_ += dt;
-    if (runningCheckTimer_ >= 1.2f) {
+    if (runningCheckTimer_ >= 2.0f) {
         runningCheckTimer_ = 0.0f;
         UpdateRunningState();
         needsRedraw_ = true;
@@ -484,6 +484,7 @@ void DockWindow::UpdateAndRender(float dt, float totalTime, const AppConfig& cfg
     }
 
     if (animating) needsRedraw_ = true;
+    animatingNow_ = animating || mouseInside_;
 
     // Position window vertically if auto-hiding
     int desiredY = mi.rcMonitor.bottom - winH_ - static_cast<int>(6 * dpi) + static_cast<int>(hideOffsetSpring_.value * dpi);

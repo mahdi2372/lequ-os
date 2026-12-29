@@ -77,7 +77,7 @@ struct WidgetLayout {
 };
 
 struct AppConfig {
-    int configVersion = 2;
+    int configVersion = 3;
     std::wstring activeThemeId = L"tahoe_crystal";
     ThemePreset customTheme;
     bool useCustomTheme = false;
@@ -85,6 +85,7 @@ struct AppConfig {
     RenderTier preferredTier = RenderTier::Auto;
     RenderTier detectedTier = RenderTier::Balanced;
 
+    bool liveWallpaper = false;
     bool autoDayNight = false;
     bool musicReactive = true;
     bool clickRipples = true;

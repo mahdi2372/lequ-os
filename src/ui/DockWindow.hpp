@@ -27,6 +27,7 @@ public:
 
     void SetVisible(bool visible);
     bool IsVisible() const { return visible_; }
+    bool IsAnimating() const { return animatingNow_; }
 
 private:
     struct DockItem {
@@ -85,6 +86,7 @@ private:
     int hoveredIndex_ = -1;
     bool mouseInside_ = false;
     bool visible_ = true;
+    bool animatingNow_ = false;
     bool lastDark_ = false;
     bool needsRedraw_ = true;
 

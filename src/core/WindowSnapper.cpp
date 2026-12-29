@@ -170,11 +170,17 @@ void WindowSnapper::SetFocusDimming(bool enabled, const ThemePreset&) {
 }
 
 void WindowSnapper::Update(const AppConfig& cfg, const ThemePreset& theme, bool topBarVisible, bool dockVisible) {
-    SetFocusDimming(cfg.focusDimming && !cfg.gamingFocusMode, theme);
+    if (cfg.focusDimming && !cfg.gamingFocusMode) {
+        SetFocusDimming(true, theme);
+    } else if (dimHwnd_ && IsWindowVisible(dimHwnd_)) {
+        ShowWindow(dimHwnd_, SW_HIDE);
+    }
 
-    // Drag-to-edge Liquid Glass Snap Zones while Shift is held during mouse drag
-    const bool leftDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+    // Fast path: do nothing unless Shift is held or a drag snap was active
     const bool shiftHeld = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+    if (!shiftHeld && pendingDragZone_ == SnapZone::None && !wasLeftDown_) return;
+
+    const bool leftDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
 
     if (leftDown && shiftHeld) {
         HWND fg = GetForegroundWindow();

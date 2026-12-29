@@ -283,9 +283,14 @@ void WidgetsOverlay::UpdateAndRender(float /*dt*/, float totalTime, AppConfig& c
     }
     if (hwnd_ && !IsWindowVisible(hwnd_)) {
         ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+        lastBottomFg_ = nullptr;
     }
-    // Always keep behind normal application windows!
-    SetWindowPos(hwnd_, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    // Only re-assert HWND_BOTTOM when foreground window changes (zero per-frame SetWindowPos spam)
+    HWND curFg = GetForegroundWindow();
+    if (curFg != lastBottomFg_) {
+        lastBottomFg_ = curFg;
+        SetWindowPos(hwnd_, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
 
     if (cfg.widgets.showWeather) FetchWeatherAsyncIfNeeded(cfg.widgets.weatherCity);
 

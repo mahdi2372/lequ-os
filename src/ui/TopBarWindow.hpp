@@ -35,6 +35,7 @@ public:
 
     void SetVisible(bool visible);
     bool IsVisible() const { return visible_; }
+    bool IsAnimating() const { return osdAlphaSpring_.IsMoving() || osdTimer_ > 0.0f; }
 
 private:
     static LRESULT CALLBACK BarWndProc(HWND, UINT, WPARAM, LPARAM);
@@ -63,7 +64,8 @@ private:
     bool lastDarkMode_ = false;
     bool needsRedraw_ = true;
     int lastClockMin_ = -1;
-    std::wstring lastActiveApp_;
+    HWND lastFgHwnd_ = nullptr;
+    std::wstring lastActiveApp_ = L"Finder";
     bool hasMediaCached_ = false;
 
     static TopBarWindow* s_inst_;

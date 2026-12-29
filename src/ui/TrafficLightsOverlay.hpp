@@ -25,6 +25,9 @@ private:
     HWND hwnd_ = nullptr;
     CompSurface surf_{};
     HWND trackedTarget_ = nullptr;
+    HWND lastCheckedFg_ = nullptr;
+    bool lastCheckedEligible_ = false;
+    ULONGLONG lastRecheckTick_ = 0;
     RECT lastTargetRect_{};
     int hoveredDot_ = -1; // 0=Min(yellow), 1=Zoom(green), 2=Close(red)
     bool needsRedraw_ = true;

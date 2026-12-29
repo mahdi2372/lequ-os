@@ -48,6 +48,7 @@ private:
     CompSurface surf_{};
     bool visible_ = true;
     bool needsRedraw_ = true;
+    HWND lastBottomFg_ = nullptr;
     int lastSec_ = -1;
 
     WidgetKind dragging_ = W_None;

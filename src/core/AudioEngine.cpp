@@ -233,9 +233,10 @@ void AudioEngine::LoopbackThreadProc() {
                                          (wf->wFormatTag == WAVE_FORMAT_EXTENSIBLE && wf->wBitsPerSample == 32);
                     const int ch = std::max<int>(1, wf->nChannels);
                     float lpBass = 0.0f, lpMid = 0.0f;
+                    int silentStreak = 0;
 
                     while (running_ && loopbackEnabled_) {
-                        Sleep(22);
+                        Sleep(silentStreak >= 8 ? 250 : 45);
                         UINT32 pktSize = 0;
                         if (FAILED(capture->GetNextPacketSize(&pktSize))) break;
                         float accBass = 0.0f, accMid = 0.0f, accHigh = 0.0f;
@@ -267,6 +268,7 @@ void AudioEngine::LoopbackThreadProc() {
                         }
 
                         if (totalFrames > 0) {
+                            silentStreak = 0;
                             float rb = std::clamp(std::sqrt(accBass / totalFrames) * 5.2f, 0.0f, 1.0f);
                             float rm = std::clamp(std::sqrt(accMid / totalFrames) * 6.0f, 0.0f, 1.0f);
                             float rh = std::clamp(std::sqrt(accHigh / totalFrames) * 6.5f, 0.0f, 1.0f);
@@ -274,9 +276,10 @@ void AudioEngine::LoopbackThreadProc() {
                             mid_ = mid_.load() * 0.65f + rm * 0.35f;
                             high_ = high_.load() * 0.65f + rh * 0.35f;
                         } else {
-                            bass_ = bass_.load() * 0.85f;
-                            mid_ = mid_.load() * 0.85f;
-                            high_ = high_.load() * 0.85f;
+                            if (silentStreak < 20) ++silentStreak;
+                            bass_ = bass_.load() * 0.70f;
+                            mid_ = mid_.load() * 0.70f;
+                            high_ = high_.load() * 0.70f;
                         }
                     }
                     client->Stop();
@@ -522,10 +525,11 @@ void AudioEngine::MediaThreadProc() {
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
     using namespace winrt::Windows::Media::Control;
 
+    GlobalSystemMediaTransportControlsSessionManager mgr{ nullptr };
     while (running_) {
         try {
-            auto mgr = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
-            auto session = mgr.GetCurrentSession();
+            if (!mgr) mgr = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
+            auto session = mgr ? mgr.GetCurrentSession() : nullptr;
             if (!session) {
                 std::lock_guard<std::mutex> lk(mediaMtx_);
                 nowPlaying_ = NowPlayingInfo{};
@@ -542,10 +546,11 @@ void AudioEngine::MediaThreadProc() {
                 nowPlaying_ = std::move(info);
             }
         } catch (...) {
-            // WinRT SMTC unavailable on legacy/stripped builds
+            mgr = nullptr;
         }
-        for (int i = 0; i < 12 && running_; ++i) Sleep(100);
+        for (int i = 0; i < 25 && running_; ++i) Sleep(100);
     }
+    mgr = nullptr;
     winrt::uninit_apartment();
 }
 

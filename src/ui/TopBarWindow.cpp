@@ -11,8 +11,7 @@ namespace lequ {
 TopBarWindow* TopBarWindow::s_inst_ = nullptr;
 
 namespace {
-std::wstring QueryActiveMacAppName() {
-    HWND fg = GetForegroundWindow();
+std::wstring QueryActiveMacAppName(HWND fg) {
     if (!fg) return L"Finder";
     wchar_t cls[64]{};
     GetClassNameW(fg, cls, 64);
@@ -215,7 +214,12 @@ void TopBarWindow::UpdateAndRender(float dt, float totalTime, const AppConfig& c
 
     SYSTEMTIME st{};
     GetLocalTime(&st);
-    const std::wstring activeApp = QueryActiveMacAppName();
+    HWND curFg = GetForegroundWindow();
+    std::wstring activeApp = lastActiveApp_;
+    if (curFg != lastFgHwnd_) {
+        lastFgHwnd_ = curFg;
+        activeApp = QueryActiveMacAppName(curFg);
+    }
     hasMediaCached_ = media.valid && !media.title.empty();
 
     if (osdTimer_ > 0.0f) {
