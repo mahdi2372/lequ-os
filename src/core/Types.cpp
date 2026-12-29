@@ -397,29 +397,17 @@ public:
         if (src_.compare(pos_, 4, "true") == 0) {
             pos_ += 4;
             out = JsonVal{}; out.type = JsonVal::Bool; out.b = true;
-            if (loadedVer < 3) {
-        outCfg.liveWallpaper = false;
-        outCfg.syncNativeWallpaper = true;
-    }
-    return true;
+            return true;
         }
         if (src_.compare(pos_, 5, "false") == 0) {
             pos_ += 5;
             out = JsonVal{}; out.type = JsonVal::Bool; out.b = false;
-            if (loadedVer < 3) {
-        outCfg.liveWallpaper = false;
-        outCfg.syncNativeWallpaper = true;
-    }
-    return true;
+            return true;
         }
         if (src_.compare(pos_, 4, "null") == 0) {
             pos_ += 4;
             out = JsonVal{}; out.type = JsonVal::Null;
-            if (loadedVer < 3) {
-        outCfg.liveWallpaper = false;
-        outCfg.syncNativeWallpaper = true;
-    }
-    return true;
+            return true;
         }
         if (c == '-' || std::isdigit(static_cast<unsigned char>(c))) {
             size_t start = pos_;
@@ -433,11 +421,7 @@ public:
             out = JsonVal{};
             out.type = JsonVal::Num;
             out.n = std::strtod(src_.substr(start, pos_ - start).c_str(), nullptr);
-            if (loadedVer < 3) {
-        outCfg.liveWallpaper = false;
-        outCfg.syncNativeWallpaper = true;
-    }
-    return true;
+            return true;
         }
         return false;
     }
@@ -474,10 +458,6 @@ bool DeserializeThemePresetJson(const std::string& json, ThemePreset& outPreset)
     JsonVal root;
     if (!p.Parse(root) || root.type != JsonVal::Obj) return false;
     ReadThemeFromObj(root, outPreset);
-    if (loadedVer < 3) {
-        outCfg.liveWallpaper = false;
-        outCfg.syncNativeWallpaper = true;
-    }
     return true;
 }
 
@@ -688,10 +668,6 @@ bool LoadConfig(AppConfig& outCfg) {
     if (!DeserializeConfigJson(ss.str(), outCfg)) {
         PopulateDefaultConfig(outCfg);
         return false;
-    }
-    if (loadedVer < 3) {
-        outCfg.liveWallpaper = false;
-        outCfg.syncNativeWallpaper = true;
     }
     return true;
 }
