@@ -1,6 +1,7 @@
 #include "ThemeBackup.hpp"
 #include "Types.hpp"
 #include <windows.h>
+#include <shellapi.h>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
