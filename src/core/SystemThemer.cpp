@@ -3,6 +3,7 @@
 #include "../gfx/CursorPackGen.hpp"
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <shobjidl.h>
 #include <wincodec.h>
 #include <algorithm>
