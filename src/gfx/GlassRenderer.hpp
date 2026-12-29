@@ -6,6 +6,25 @@
 
 namespace lequ {
 
+enum class MacIconKind {
+    None = 0,
+    Launchpad,
+    Finder,
+    SafariBrowser,
+    Terminal,
+    Settings,
+    Downloads,
+    Trash,
+    LequStudio
+};
+
+enum class MenuBarIconKind {
+    Wifi,
+    Battery,
+    ControlCenter,
+    Search
+};
+
 class GlassRenderer {
 public:
     bool Init(D3DContext* ctx);
@@ -24,6 +43,16 @@ public:
     // Draws the signature refractive "Lequ OS" droplet emblem
     void DrawLequEmblem(float cx, float cy, float radius, const ThemePreset& theme, float timeSec);
 
+    // Draws crisp vector macOS squircle icons (no broken/blurry Windows bitmaps)
+    void DrawMacSquircleIcon(const D2D1_RECT_F& rc, MacIconKind kind, const ThemePreset& theme, float timeSec);
+
+    // Draws an app icon wrapped cleanly in a macOS glass squircle frame (auto-selects macOS vector for known apps)
+    void DrawAppIconSquircle(const D2D1_RECT_F& rc, const std::wstring& title, const std::wstring& targetPath,
+                             const ThemePreset& theme, float timeSec);
+
+    // Draws crisp macOS menu bar vector icons (Wi-Fi, Battery, Control Center switches, Search)
+    void DrawMenuBarIcon(const D2D1_RECT_F& rc, MenuBarIconKind kind, const ColorF& col, float batteryPct = 1.0f, bool charging = false);
+
     // Draws crisp text with DirectWrite
     void DrawTextStr(const std::wstring& text, const D2D1_RECT_F& rc, float size, DWRITE_FONT_WEIGHT weight,
                      const ColorF& col, DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING,
@@ -34,6 +63,8 @@ public:
 
     // Direct2D text format cache
     IDWriteTextFormat* GetFormat(float size, DWRITE_FONT_WEIGHT weight);
+
+    static MacIconKind ClassifyAppIcon(const std::wstring& title, const std::wstring& targetPath);
 
 private:
     D3DContext* ctx_ = nullptr;

@@ -173,8 +173,8 @@ void PopulateDefaultConfig(AppConfig& cfg) {
     cfg.customTheme.name = L"Custom Liquid Glass";
 
     cfg.dockPins = {
-        { L"Files", L"explorer.exe", L"", false },
-        { L"Edge", L"msedge.exe", L"", false },
+        { L"Finder", L"explorer.exe", L"", false },
+        { L"Safari", L"msedge.exe", L"", false },
         { L"Terminal", L"wt.exe", L"", false },
         { L"Settings", L"ms-settings:", L"", false }
     };
@@ -186,7 +186,7 @@ void PopulateDefaultConfig(AppConfig& cfg) {
         { L"premiere.exe", GlassRuleMode::ExcludeNative },
         { L"valorant-win64-shipping.exe", GlassRuleMode::ExcludeNative },
         { L"cs2.exe", GlassRuleMode::ExcludeNative },
-        { L"code.exe", GlassRuleMode::FastRoundedBorder },
+        { L"code.exe", GlassRuleMode::FullLiquidGlass },
         { L"windowsterminal.exe", GlassRuleMode::FullLiquidGlass },
         { L"explorer.exe", GlassRuleMode::FullLiquidGlass }
     };
@@ -464,6 +464,7 @@ bool DeserializeThemePresetJson(const std::string& json, ThemePreset& outPreset)
 std::string SerializeConfigJson(const AppConfig& cfg) {
     std::ostringstream os;
     os << "{\n";
+    os << "  \"configVersion\": " << cfg.configVersion << ",\n";
     os << "  \"activeThemeId\": " << JsonEscape(WideToUtf8(cfg.activeThemeId)) << ",\n";
     os << "  \"useCustomTheme\": " << (cfg.useCustomTheme ? "true" : "false") << ",\n";
     os << "  \"customTheme\": {\n";
@@ -539,6 +540,8 @@ bool DeserializeConfigJson(const std::string& json, AppConfig& outCfg) {
     if (!p.Parse(root) || root.type != JsonVal::Obj) return false;
 
     PopulateDefaultConfig(outCfg);
+    int loadedVer = root.IntVal("configVersion", 1);
+    outCfg.configVersion = 2;
     outCfg.activeThemeId = root.WStr("activeThemeId", outCfg.activeThemeId);
     outCfg.useCustomTheme = root.BoolVal("useCustomTheme", outCfg.useCustomTheme);
     if (const JsonVal* ct = root.Get("customTheme"); ct && ct->type == JsonVal::Obj) {
@@ -612,6 +615,20 @@ bool DeserializeConfigJson(const std::string& json, AppConfig& outCfg) {
                 r.mode = static_cast<GlassRuleMode>(std::clamp(item.IntVal("mode", 0), 0, 2));
                 if (!r.processName.empty()) outCfg.appRules.push_back(std::move(r));
             }
+        }
+    }
+
+    // Migrate v1 configs to clean macOS overhaul defaults once
+    if (loadedVer < 2) {
+        outCfg.hideDesktopIconsOnIdle = true;
+        outCfg.hideNativeTaskbar = true;
+        outCfg.windowGlassifier = true;
+        outCfg.widgets.showTelemetry = false;
+        outCfg.widgets.showStickyNote = false;
+        outCfg.widgets.mediaY = 216.0f;
+        for (auto& pin : outCfg.dockPins) {
+            if (pin.title == L"Files") pin.title = L"Finder";
+            if (pin.title == L"Edge") pin.title = L"Safari";
         }
     }
     return true;

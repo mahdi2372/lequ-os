@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace lequ {
 
@@ -32,6 +33,7 @@ private:
     HWINEVENTHOOK hookCreate_ = nullptr;
     HWINEVENTHOOK hookForeground_ = nullptr;
     std::unordered_map<HWND, uint64_t> styledStamp_;
+    std::unordered_set<HWND> addedLayeredHwnds_;
     uint64_t styleEpoch_ = 1;
     static WindowGlassifier* s_instance_;
 };

@@ -6,6 +6,7 @@ namespace lequ {
 
 constexpr UINT WM_LEQU_TRAYICON = WM_APP + 101;
 constexpr UINT WM_LEQU_SHOW_STUDIO = WM_APP + 102;
+constexpr UINT WM_LEQU_RESTORE_EXIT = WM_APP + 103;
 
 struct TrayCallbacks {
     std::function<void()> onOpenStudio;

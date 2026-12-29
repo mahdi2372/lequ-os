@@ -64,19 +64,20 @@ struct DockPinnedApp {
 struct WidgetLayout {
     bool enabled = true;
     bool showClock = true;
-    bool showTelemetry = true;
+    bool showTelemetry = false;
     bool showNowPlaying = true;
-    bool showStickyNote = true;
+    bool showStickyNote = false;
     bool showWeather = false;
     std::wstring weatherCity = L"Dhaka";
     std::wstring stickyNoteText = L"Welcome to Lequ OS!\nDouble-click to edit note.";
     float clockX = 36.0f, clockY = 66.0f;
     float teleX = 36.0f, teleY = 232.0f;
-    float mediaX = 36.0f, mediaY = 406.0f;
-    float noteX = 36.0f, noteY = 552.0f;
+    float mediaX = 36.0f, mediaY = 216.0f;
+    float noteX = 36.0f, noteY = 352.0f;
 };
 
 struct AppConfig {
+    int configVersion = 2;
     std::wstring activeThemeId = L"tahoe_crystal";
     ThemePreset customTheme;
     bool useCustomTheme = false;
@@ -91,7 +92,7 @@ struct AppConfig {
     bool glassSounds = true;
     bool windowGlassifier = true;
     bool hideNativeTaskbar = true;
-    bool hideDesktopIconsOnIdle = false;
+    bool hideDesktopIconsOnIdle = true;
     bool autoPauseFullscreen = true;
     bool focusDimming = false;
     bool gamingFocusMode = false;

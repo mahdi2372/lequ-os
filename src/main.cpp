@@ -18,6 +18,7 @@
 #include "ui/WidgetsOverlay.hpp"
 #include "ui/ShellOverlay.hpp"
 #include "ui/StudioWindow.hpp"
+#include "ui/TrafficLightsOverlay.hpp"
 #include "ui/TrayController.hpp"
 
 #include <windows.h>
@@ -173,6 +174,10 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     if (isDisableZF) return BootPersistence::ApplyWinlogonShellDirect(false) ? 0 : 1;
 
     if (isRestoreCli) {
+        if (HWND existing = FindWindowW(L"LequTrayMsgWindow", L"LequOS_TrayHost")) {
+            PostMessageW(existing, WM_LEQU_RESTORE_EXIT, 0, 0);
+            for (int i = 0; i < 30 && IsWindow(existing); ++i) Sleep(100);
+        }
         if (BootPersistence::IsZeroFlashShellEnabled()) {
             BootPersistence::EnableZeroFlashShell(false, true);
         }
@@ -282,6 +287,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     WidgetsOverlay widgetsOverlay;
     ShellOverlay shellOverlay;
     StudioWindow studio;
+    TrafficLightsOverlay trafficLights;
     TrayController tray;
 
     auto applyLiveConfig = [&]() {
@@ -319,7 +325,11 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         [&]() { audio.PlayGlassClick(cfg.glassSounds); controlCenter.Toggle(); },
         [&]() { audio.PlaySoftWhoosh(cfg.glassSounds); spotlightWin.OpenSpotlight(); },
         [&]() { audio.PlaySoftWhoosh(cfg.glassSounds); shellOverlay.OpenLaunchpad(); },
-        [&]() { audio.MediaPlayPause(); }
+        [&]() { audio.MediaPlayPause(); },
+        [&]() { audio.PlayGlassClick(cfg.glassSounds); LaunchTargetPath(L"explorer.exe"); },
+        [&]() { audio.PlayGlassClick(cfg.glassSounds); spotlightWin.OpenClipboardHistory(); },
+        [&]() { shellOverlay.OpenZenLock(); },
+        [&]() { snapper.SnapForegroundWindow(SnapZone::CenterFocus, topBar.IsVisible(), dock.IsVisible()); }
     });
 
     dock.Create(hInst, &d3d, &glass, hw, DockCallbacks{
@@ -417,6 +427,9 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         [&]() { triggerRestoreAndExit(); }
     });
 
+    // Wait: create TrafficLightsOverlay right after Studio!
+    trafficLights.Create(hInst, &d3d, &glass);
+
     tray.Create(hInst, TrayCallbacks{
         [&]() { studio.Open(); },
         [&]() { controlCenter.Toggle(); },
@@ -462,6 +475,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     QueryPerformanceCounter(&lastTick);
     float totalTime = 0.0f;
     float slowSampleTimer = 0.0f;
+    float enforceTimer = 0.0f;
     float glassSweepTimer = 0.0f;
     float dayNightTimer = 0.0f;
 
@@ -524,6 +538,12 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
             glassifier.Tick();
         }
 
+        enforceTimer += dt;
+        if (enforceTimer >= 0.35f) {
+            enforceTimer = 0.0f;
+            SystemThemer::EnforceTaskbarAndDesktop(cfg.hideNativeTaskbar, cfg.hideDesktopIconsOnIdle);
+        }
+
         dayNightTimer += dt;
         if (dayNightTimer >= 30.0f) {
             dayNightTimer = 0.0f;
@@ -581,6 +601,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         studio.UpdateAndRender(totalTime, cfg, activeTheme, hw, wallpaper.AverageGpuFrameMs(),
                                stats.cpuPct, stats.ramPct, BootPersistence::IsZeroFlashShellEnabled(),
                                wallpaper.IsOccludedPaused(), lastExternalProc);
+        trafficLights.UpdateAndRender(cfg, activeTheme);
         snapper.Update(cfg, activeTheme, topBar.IsVisible(), dock.IsVisible());
 
         // Gentle cooperative frame sleep (16ms active, 32ms when wallpaper occluded/Eco)
@@ -590,6 +611,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     // Clean shutdown
     SetActiveSessionFlag(false);
     tray.Shutdown();
+    trafficLights.Shutdown();
     studio.Shutdown();
     shellOverlay.Shutdown();
     widgetsOverlay.Shutdown();

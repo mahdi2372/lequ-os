@@ -336,9 +336,8 @@ void ShellOverlay::UpdateAndRender(float dt, float totalTime, const AppConfig& /
             bool hov = (static_cast<int>(i) == hoverGridIdx_);
             D2D1_RECT_F cardRc = { x, y, x + 112.0f, y + 114.0f };
             glass_->DrawLiquidGlassPanel(cardRc, 22.0f, theme, hov ? 0.85f : 0.12f, a);
-            if (ID2D1Bitmap1* bmp = glass_->GetOrLoadAppIcon(gridApps_[i].actionId)) {
-                dc->DrawBitmap(bmp, { x + 28.0f, y + 14.0f, x + 84.0f, y + 70.0f });
-            }
+            glass_->DrawAppIconSquircle({ x + 28.0f, y + 14.0f, x + 84.0f, y + 70.0f },
+                                        gridApps_[i].title, gridApps_[i].actionId, theme, totalTime);
             glass_->DrawTextStr(gridApps_[i].title, { x + 6.0f, y + 76.0f, x + 106.0f, y + 106.0f },
                                 12.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, { 1, 1, 1, 0.95f * a }, DWRITE_TEXT_ALIGNMENT_CENTER);
         }

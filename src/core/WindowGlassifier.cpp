@@ -17,9 +17,38 @@ namespace {
 #ifndef DWMWA_BORDER_COLOR
 #define DWMWA_BORDER_COLOR 34
 #endif
+#ifndef DWMWA_CAPTION_COLOR
+#define DWMWA_CAPTION_COLOR 35
+#endif
+#ifndef DWMWA_TEXT_COLOR
+#define DWMWA_TEXT_COLOR 36
+#endif
 #ifndef DWMWA_SYSTEMBACKDROP_TYPE
 #define DWMWA_SYSTEMBACKDROP_TYPE 38
 #endif
+
+struct ACCENT_POLICY_WG {
+    int AccentState;
+    int AccentFlags;
+    DWORD GradientColor;
+    int AnimationId;
+};
+struct WCA_DATA_WG {
+    int Attrib;
+    PVOID pvData;
+    SIZE_T cbData;
+};
+using SetWcaWgFn = BOOL(WINAPI*)(HWND, WCA_DATA_WG*);
+
+void ApplyWcaGlass(HWND hwnd, DWORD abgrTint, int state) {
+    HMODULE u32 = GetModuleHandleW(L"user32.dll");
+    if (!u32) return;
+    auto fn = reinterpret_cast<SetWcaWgFn>(GetProcAddress(u32, "SetWindowCompositionAttribute"));
+    if (!fn) return;
+    ACCENT_POLICY_WG pol{ state, 2, abgrTint, 0 };
+    WCA_DATA_WG data{ 19, &pol, sizeof(pol) };
+    fn(hwnd, &data);
+}
 
 constexpr DWORD kDWMWCP_DEFAULT = 0;
 constexpr DWORD kDWMWCP_ROUND = 2;
@@ -146,8 +175,15 @@ void WindowGlassifier::StopAndRestore() {
         DWORD defBack = kDWMSBT_AUTO;
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &defCorner, sizeof(defCorner));
         DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &defColor, sizeof(defColor));
+        DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &defColor, sizeof(defColor));
         DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &defBack, sizeof(defBack));
+        ApplyWcaGlass(hwnd, 0, 0);
+        if (addedLayeredHwnds_.count(hwnd)) {
+            LONG ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+            SetWindowLongW(hwnd, GWL_EXSTYLE, ex & ~WS_EX_LAYERED);
+        }
     }
+    addedLayeredHwnds_.clear();
     styledStamp_.clear();
 }
 
@@ -165,8 +201,10 @@ void WindowGlassifier::Tick() {
 
     // Prune closed HWNDs from LRU map
     for (auto it = styledStamp_.begin(); it != styledStamp_.end();) {
-        if (!IsWindow(it->first)) it = styledStamp_.erase(it);
-        else ++it;
+        if (!IsWindow(it->first)) {
+            addedLayeredHwnds_.erase(it->first);
+            it = styledStamp_.erase(it);
+        } else ++it;
     }
 }
 
@@ -198,7 +236,6 @@ void WindowGlassifier::StyleWindowIfEligible(HWND hwnd) {
         DWORD round = kDWMWCP_ROUND;
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round, sizeof(round));
 
-        // Subtle glowing glass border color (COLORREF = 0x00BBGGRR)
         COLORREF borderCol = RGB(
             static_cast<int>(std::clamp(theme_.accentGlow.r * 255.0f, 0.0f, 255.0f)),
             static_cast<int>(std::clamp(theme_.accentGlow.g * 255.0f, 0.0f, 255.0f)),
@@ -206,10 +243,34 @@ void WindowGlassifier::StyleWindowIfEligible(HWND hwnd) {
         );
         DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &borderCol, sizeof(borderCol));
 
-        if (mode == GlassRuleMode::FullLiquidGlass && !(exStyle & WS_EX_LAYERED)) {
-            DWORD backdrop = kDWMSBT_TABBEDWINDOW;
+        COLORREF captionCol = theme_.darkMode ? RGB(20, 26, 40) : RGB(236, 244, 255);
+        DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &captionCol, sizeof(captionCol));
+
+        if (mode == GlassRuleMode::FullLiquidGlass) {
+            DWORD backdrop = kDWMSBT_TRANSIENTWINDOW;
             DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, sizeof(backdrop));
         }
+    }
+
+    if (mode == GlassRuleMode::FullLiquidGlass) {
+        wchar_t cls[128]{};
+        GetClassNameW(hwnd, cls, 128);
+        const bool isExplorer = (proc == L"explorer.exe" || wcscmp(cls, L"CabinetWClass") == 0);
+        const bool isConsole = (proc == L"cmd.exe" || proc == L"powershell.exe" || proc == L"pwsh.exe" || wcscmp(cls, L"ConsoleWindowClass") == 0);
+        const bool isTerminal = (proc == L"windowsterminal.exe" || wcscmp(cls, L"CASCADIA_HOSTING_WINDOW_CLASS") == 0);
+        const bool isNotepad = (proc == L"notepad.exe");
+
+        DWORD wcaTint = theme_.darkMode ? 0x66121828u : 0x44EAF4FFu;
+        ApplyWcaGlass(hwnd, wcaTint, 4);
+
+        // Force subtle translucent glass through opaque WinUI Explorer / Console / Notepad client areas
+        if ((isExplorer || isConsole || isNotepad) && !(exStyle & WS_EX_LAYERED)) {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, exStyle | WS_EX_LAYERED);
+            BYTE alpha = isConsole ? 228 : 238;
+            SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
+            addedLayeredHwnds_.insert(hwnd);
+        }
+        (void)isTerminal;
     }
 
     styledStamp_[hwnd] = styleEpoch_;

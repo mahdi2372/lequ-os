@@ -15,6 +15,10 @@ struct TopBarCallbacks {
     std::function<void()> onToggleSpotlight;
     std::function<void()> onToggleLaunchpad;
     std::function<void()> onMediaPlayPause;
+    std::function<void()> onOpenFinder;
+    std::function<void()> onOpenClipboard;
+    std::function<void()> onOpenZen;
+    std::function<void()> onSnapCenter;
 };
 
 class TopBarWindow {
@@ -33,20 +37,9 @@ public:
     bool IsVisible() const { return visible_; }
 
 private:
-    struct PillWindow {
-        HWND hwnd = nullptr;
-        CompSurface surf{};
-        int x = 0, y = 0, w = 120, h = 34;
-        bool hovered = false;
-    };
-
-    static LRESULT CALLBACK LeftWndProc(HWND, UINT, WPARAM, LPARAM);
-    static LRESULT CALLBACK CenterWndProc(HWND, UINT, WPARAM, LPARAM);
-    static LRESULT CALLBACK RightWndProc(HWND, UINT, WPARAM, LPARAM);
+    static LRESULT CALLBACK BarWndProc(HWND, UINT, WPARAM, LPARAM);
     static LRESULT CALLBACK OsdWndProc(HWND, UINT, WPARAM, LPARAM);
-
-    bool CreatePill(PillWindow& pw, const wchar_t* cls, WNDPROC proc, int x, int y, int w, int h, const HardwareInfo& hw, bool dark);
-    void ApplyThemeBackdrop(const ThemePreset& theme, const HardwareInfo& hw);
+    void HandleBarClick(int dipX);
 
     HINSTANCE hInst_ = nullptr;
     D3DContext* ctx_ = nullptr;
@@ -54,12 +47,13 @@ private:
     HardwareInfo hw_{};
     TopBarCallbacks cb_{};
 
-    PillWindow left_;
-    PillWindow center_;
-    PillWindow right_;
-    PillWindow osd_;
+    HWND barHwnd_ = nullptr;
+    CompSurface barSurf_{};
+    int barX_ = 0, barY_ = 0, barW_ = 1920, barH_ = 34;
+    int hoverDipX_ = -1;
 
-    SpringFloat centerWidthSpring_{ 230.0f, 230.0f, 0.0f, 240.0f, 22.0f };
+    HWND osdHwnd_ = nullptr;
+    CompSurface osdSurf_{};
     SpringFloat osdAlphaSpring_{ 0.0f, 0.0f, 0.0f, 260.0f, 26.0f };
     std::wstring osdTitle_;
     float osdProgress_ = 0.0f;
@@ -69,7 +63,9 @@ private:
     bool lastDarkMode_ = false;
     bool needsRedraw_ = true;
     int lastClockMin_ = -1;
-    std::wstring lastActiveTitle_;
+    std::wstring lastActiveApp_;
+    bool hasMediaCached_ = false;
+
     static TopBarWindow* s_inst_;
 };
 

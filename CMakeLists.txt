@@ -69,6 +69,7 @@ set(UI_SOURCES
     src/ui/WidgetsOverlay.cpp
     src/ui/ShellOverlay.cpp
     src/ui/StudioWindow.cpp
+    src/ui/TrafficLightsOverlay.cpp
     src/ui/TrayController.cpp
 )
 

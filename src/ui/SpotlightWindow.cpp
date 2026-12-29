@@ -204,9 +204,8 @@ void SpotlightWindow::Render(float timeSec, const ThemePreset& theme, const Hard
         }
 
         if (results_[i].kind == SpotlightEntry::Kind::App) {
-            if (ID2D1Bitmap1* bmp = glass_->GetOrLoadAppIcon(results_[i].actionId)) {
-                dc->DrawBitmap(bmp, { 26.0f, y + 8.0f, 56.0f, y + 38.0f });
-            }
+            glass_->DrawAppIconSquircle({ 24.0f, y + 7.0f, 56.0f, y + 39.0f },
+                                        results_[i].title, results_[i].actionId, theme, timeSec);
         } else {
             const wchar_t* badge = (results_[i].kind == SpotlightEntry::Kind::MathResult) ? L"=" :
                                    (results_[i].kind == SpotlightEntry::Kind::ClipItem ? L"⎘" : L"◈");

@@ -49,6 +49,9 @@ LRESULT CALLBACK TrayController::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         case WM_LEQU_SHOW_STUDIO:
             if (self->cb_.onOpenStudio) self->cb_.onOpenStudio();
             return 0;
+        case WM_LEQU_RESTORE_EXIT:
+            if (self->cb_.onRestoreAndExit) self->cb_.onRestoreAndExit();
+            return 0;
         case WM_HOTKEY:
             if (self->cb_.onHotkey) self->cb_.onHotkey(static_cast<int>(wp));
             return 0;

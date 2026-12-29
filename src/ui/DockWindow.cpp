@@ -217,7 +217,7 @@ void DockWindow::SyncPins(const AppConfig& cfg) {
     items_.push_back(std::move(st));
 
     DockItem tr{};
-    tr.title = L"Recycle Bin";
+    tr.title = L"Trash";
     tr.target = L"shell:RecycleBinFolder";
     tr.isBuiltinAction = true;
     items_.push_back(std::move(tr));
@@ -537,28 +537,10 @@ void DockWindow::UpdateAndRender(float dt, float totalTime, const AppConfig& cfg
         float ix = drawX;
         float iy = capBot - 12.0f - sz - lift;
 
-        // Soft icon glass capsule backing
+        // Soft macOS squircle glass icon (vector macOS icons for core apps, squircle-wrapped icons for others)
         D2D1_RECT_F iconRc = { ix, iy, ix + sz, iy + sz };
         it.hitRc = iconRc;
-        if (it.target == L"builtin:launchpad" || it.target == L"builtin:studio") {
-            glass_->DrawLiquidGlassPanel(iconRc, sz * 0.26f, theme, (hoveredIndex_ == static_cast<int>(i)) ? 0.8f : 0.3f);
-            if (it.target == L"builtin:studio") {
-                glass_->DrawLequEmblem(ix + sz * 0.5f, iy + sz * 0.5f, sz * 0.30f, theme, totalTime);
-            } else {
-                ColorF tc = { 1.0f, 1.0f, 1.0f, 0.95f };
-                glass_->DrawTextStr(L"⊞", iconRc, sz * 0.46f, DWRITE_FONT_WEIGHT_BOLD, tc,
-                                    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            }
-        } else {
-            ID2D1Bitmap1* bmp = glass_->GetOrLoadAppIcon(it.target);
-            if (bmp) {
-                dc->DrawBitmap(bmp, iconRc, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-            } else {
-                glass_->DrawLiquidGlassPanel(iconRc, sz * 0.26f, theme, 0.3f);
-                glass_->DrawTextStr(it.title.substr(0, 1), iconRc, sz * 0.44f, DWRITE_FONT_WEIGHT_BOLD,
-                                    { 1.0f, 1.0f, 1.0f, 0.95f }, DWRITE_TEXT_ALIGNMENT_CENTER);
-            }
-        }
+        glass_->DrawAppIconSquircle(iconRc, it.title, it.target, theme, totalTime);
 
         // Active running dot below icon
         if (it.isRunning) {

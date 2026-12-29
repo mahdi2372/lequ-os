@@ -7,7 +7,12 @@
 #include <wincodec.h>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <vector>
+
+namespace fs = std::filesystem;
 
 namespace lequ {
 
@@ -105,16 +110,17 @@ void SystemThemer::ApplySystemTheme(const AppConfig& cfg, const ThemePreset& the
     RegSetDword(HKEY_CURRENT_USER, kDwm, L"ColorizationColor", argbCol);
     RegSetDword(HKEY_CURRENT_USER, kDwm, L"ColorPrevalence", 1);
 
+    const wchar_t* kAdv = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+    RegSetDword(HKEY_CURRENT_USER, kAdv, L"UseCompactMode", 1);
+    RegSetDword(HKEY_CURRENT_USER, kAdv, L"AutoCheckSelect", 0);
+
     SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, reinterpret_cast<LPARAM>(L"ImmersiveColorSet"));
     SendNotifyMessageW(HWND_BROADCAST, WM_DWMCOLORIZATIONCOLORCHANGED, argbCol, 1);
 
+    PatchWindowsTerminalAndConsole(theme);
     SetTaskbarVisibilityAndBlur(cfg.hideNativeTaskbar, theme, hw.isWindows11);
     ApplyGlassCursors(cfg.glassCursors, theme);
-    if (cfg.hideDesktopIconsOnIdle) {
-        SetDesktopIconsVisible(false);
-    } else {
-        SetDesktopIconsVisible(true);
-    }
+    SetDesktopIconsVisible(!cfg.hideDesktopIconsOnIdle);
 }
 
 void SystemThemer::SetTaskbarVisibilityAndBlur(bool hideTaskbar, const ThemePreset& theme, bool /*isWin11*/) {
@@ -122,13 +128,34 @@ void SystemThemer::SetTaskbarVisibilityAndBlur(bool hideTaskbar, const ThemePres
     HWND tb2 = FindWindowW(L"Shell_SecondaryTrayWnd", nullptr);
 
     if (hideTaskbar) {
+        // Do NOT set ABS_AUTOHIDE so Windows never pops the taskbar up when hovering the bottom Dock!
         APPBARDATA abd{};
         abd.cbSize = sizeof(abd);
-        abd.lParam = ABS_AUTOHIDE | ABS_ALWAYSONTOP;
+        abd.lParam = 0;
         SHAppBarMessage(ABM_SETSTATE, &abd);
 
-        if (tb) ShowWindow(tb, SW_HIDE);
-        if (tb2) ShowWindow(tb2, SW_HIDE);
+        if (tb) {
+            if (HRGN r = CreateRectRgn(0, 0, 0, 0); r && !SetWindowRgn(tb, r, TRUE)) DeleteObject(r);
+            ShowWindow(tb, SW_HIDE);
+        }
+        if (tb2) {
+            if (HRGN r = CreateRectRgn(0, 0, 0, 0); r && !SetWindowRgn(tb2, r, TRUE)) DeleteObject(r);
+            ShowWindow(tb2, SW_HIDE);
+        }
+
+        // Reserve top 34px for the macOS Menu Bar cleanly & let bottom reclaim taskbar space
+        HMONITOR prim = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+        MONITORINFO mi{};
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(prim, &mi)) {
+            HDC hdc = GetDC(nullptr);
+            int logpx = hdc ? GetDeviceCaps(hdc, LOGPIXELSX) : 96;
+            if (hdc) ReleaseDC(nullptr, hdc);
+            int barH = static_cast<int>(34.0f * (logpx >= 96 ? logpx / 96.0f : 1.0f));
+            RECT wa = mi.rcMonitor;
+            wa.top += barH;
+            SystemParametersInfoW(SPI_SETWORKAREA, 0, &wa, SPIF_SENDCHANGE);
+        }
     } else {
         APPBARDATA abd{};
         abd.cbSize = sizeof(abd);
@@ -137,14 +164,126 @@ void SystemThemer::SetTaskbarVisibilityAndBlur(bool hideTaskbar, const ThemePres
 
         DWORD tint = theme.darkMode ? 0x88101624u : 0x55EAF4FFu;
         if (tb) {
+            SetWindowRgn(tb, nullptr, TRUE);
             ShowWindow(tb, SW_SHOW);
             ApplyWcaAcrylic(tb, tint, 4);
         }
         if (tb2) {
+            SetWindowRgn(tb2, nullptr, TRUE);
             ShowWindow(tb2, SW_SHOW);
             ApplyWcaAcrylic(tb2, tint, 4);
         }
     }
+}
+
+void SystemThemer::EnforceTaskbarAndDesktop(bool hideTaskbar, bool hideDesktopIcons) {
+    if (hideTaskbar) {
+        if (HWND tb = FindWindowW(L"Shell_TrayWnd", nullptr); tb && IsWindowVisible(tb)) {
+            if (HRGN r = CreateRectRgn(0, 0, 0, 0); r && !SetWindowRgn(tb, r, TRUE)) DeleteObject(r);
+            ShowWindow(tb, SW_HIDE);
+        }
+        if (HWND tb2 = FindWindowW(L"Shell_SecondaryTrayWnd", nullptr); tb2 && IsWindowVisible(tb2)) {
+            if (HRGN r = CreateRectRgn(0, 0, 0, 0); r && !SetWindowRgn(tb2, r, TRUE)) DeleteObject(r);
+            ShowWindow(tb2, SW_HIDE);
+        }
+    }
+    if (hideDesktopIcons) {
+        if (HWND defView = FindShellDefView()) {
+            HWND listView = FindWindowExW(defView, nullptr, L"SysListView32", nullptr);
+            if (listView && IsWindowVisible(listView)) ShowWindow(listView, SW_HIDE);
+        }
+    }
+}
+
+void SystemThemer::PatchWindowsTerminalAndConsole(const ThemePreset& theme) {
+    // 1. Classic CMD / PowerShell console translucency
+    RegSetDword(HKEY_CURRENT_USER, L"Console", L"ForceV2", 1);
+    RegSetDword(HKEY_CURRENT_USER, L"Console", L"WindowAlpha", 214);
+
+    // 2. Windows Terminal settings.json (useAcrylic + opacity + theme)
+    wchar_t* localApp = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &localApp)) || !localApp) return;
+    std::wstring base(localApp);
+    CoTaskMemFree(localApp);
+
+    const std::wstring candidates[] = {
+        base + L"\\Packages\\Microsoft.WindowsTerminal_8wekyb3d8bbwe\\LocalState\\settings.json",
+        base + L"\\Packages\\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\\LocalState\\settings.json",
+        base + L"\\Microsoft\\Windows Terminal\\settings.json"
+    };
+
+    std::wstring foundPath;
+    for (const auto& c : candidates) {
+        std::error_code ec;
+        if (fs::exists(c, ec)) { foundPath = c; break; }
+    }
+    if (foundPath.empty()) return;
+
+    const std::wstring wtBak = GetLequDataDir() + L"\\wt_settings_backup.json";
+    std::error_code ec;
+    if (!fs::exists(wtBak, ec)) {
+        CopyFileW(foundPath.c_str(), wtBak.c_str(), TRUE);
+        WindowsBackupState bs;
+        if (LoadBackupState(bs) && bs.valid && bs.wtSettingsOrigin.empty()) {
+            bs.wtSettingsOrigin = foundPath;
+            SaveBackupState(bs);
+        }
+    }
+
+    std::ifstream in(foundPath, std::ios::binary);
+    if (!in) return;
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    in.close();
+    std::string json = ss.str();
+    if (json.empty()) return;
+
+    auto replaceOrInsertInsideDefaults = [&](const std::string& key, const std::string& valExpr) {
+        size_t profPos = json.find("\"profiles\"");
+        if (profPos == std::string::npos) return;
+        size_t defPos = json.find("\"defaults\"", profPos);
+        if (defPos == std::string::npos) {
+            size_t brace = json.find('{', profPos);
+            if (brace == std::string::npos) return;
+            json.insert(brace + 1, "\n        \"defaults\": {\n            \"" + key + "\": " + valExpr + "\n        },");
+            return;
+        }
+        size_t defBrace = json.find('{', defPos);
+        size_t defEnd = json.find('}', defBrace);
+        if (defBrace == std::string::npos || defEnd == std::string::npos) return;
+        std::string needle = "\"" + key + "\"";
+        size_t kPos = json.find(needle, defBrace);
+        if (kPos != std::string::npos && kPos < defEnd) {
+            size_t colon = json.find(':', kPos + needle.size());
+            if (colon != std::string::npos && colon < defEnd) {
+                size_t valStart = colon + 1;
+                while (valStart < defEnd && (json[valStart] == ' ' || json[valStart] == '\t')) ++valStart;
+                size_t valEnd = json.find_first_of(",\r\n}", valStart);
+                if (valEnd != std::string::npos && valEnd <= defEnd) {
+                    json.replace(valStart, valEnd - valStart, valExpr);
+                }
+            }
+        } else {
+            json.insert(defBrace + 1, "\n            \"" + key + "\": " + valExpr + ",");
+        }
+    };
+
+    replaceOrInsertInsideDefaults("useAcrylic", "true");
+    replaceOrInsertInsideDefaults("opacity", "72");
+
+    // Also ensure top-level theme matches Light/Dark glass
+    size_t thPos = json.find("\"theme\"");
+    if (thPos != std::string::npos && thPos < json.find("\"profiles\"")) {
+        size_t colon = json.find(':', thPos);
+        size_t q1 = json.find('"', colon);
+        size_t q2 = (q1 != std::string::npos) ? json.find('"', q1 + 1) : std::string::npos;
+        if (q1 != std::string::npos && q2 != std::string::npos) {
+            json.replace(q1, q2 - q1 + 1, theme.darkMode ? "\"dark\"" : "\"light\"");
+        }
+    }
+
+    std::ofstream out(foundPath, std::ios::binary | std::ios::trunc);
+    if (out) out.write(json.data(), static_cast<std::streamsize>(json.size()));
 }
 
 void SystemThemer::SetDesktopIconsVisible(bool visible) {

@@ -23,6 +23,14 @@ struct WindowsBackupState {
     bool hadColorizationColor = false;
 
     uint32_t hideIcons = 0;
+    uint32_t explorerCompactMode = 0;
+    uint32_t explorerAutoCheckSelect = 0;
+    uint32_t consoleForceV2 = 1;
+    uint32_t consoleWindowAlpha = 255;
+    bool hadConsoleWindowAlpha = false;
+    long workLeft = 0, workTop = 0, workRight = 0, workBottom = 0;
+    bool hadWorkArea = false;
+    std::wstring wtSettingsOrigin;
     std::vector<uint8_t> taskbarStuckRects3; // raw HKCU\...\StuckRects3\Settings
 
     struct CursorEntry {

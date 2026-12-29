@@ -190,6 +190,17 @@ std::string SerializeBackupJson(const WindowsBackupState& s) {
     os << "  \"hadAccentColor\": " << (s.hadAccentColor ? "true" : "false") << ",\n";
     os << "  \"hadColorizationColor\": " << (s.hadColorizationColor ? "true" : "false") << ",\n";
     os << "  \"hideIcons\": " << s.hideIcons << ",\n";
+    os << "  \"explorerCompactMode\": " << s.explorerCompactMode << ",\n";
+    os << "  \"explorerAutoCheckSelect\": " << s.explorerAutoCheckSelect << ",\n";
+    os << "  \"consoleForceV2\": " << s.consoleForceV2 << ",\n";
+    os << "  \"consoleWindowAlpha\": " << s.consoleWindowAlpha << ",\n";
+    os << "  \"hadConsoleWindowAlpha\": " << (s.hadConsoleWindowAlpha ? "true" : "false") << ",\n";
+    os << "  \"workLeft\": " << s.workLeft << ",\n";
+    os << "  \"workTop\": " << s.workTop << ",\n";
+    os << "  \"workRight\": " << s.workRight << ",\n";
+    os << "  \"workBottom\": " << s.workBottom << ",\n";
+    os << "  \"hadWorkArea\": " << (s.hadWorkArea ? "true" : "false") << ",\n";
+    os << "  \"wtSettingsOrigin\": " << JsonEsc(WideToUtf8(s.wtSettingsOrigin)) << ",\n";
     os << "  \"taskbarStuckRects3Hex\": " << JsonEsc(BytesToHex(s.taskbarStuckRects3)) << ",\n";
     os << "  \"runEntryExisted\": " << (s.runEntryExisted ? "true" : "false") << ",\n";
     os << "  \"originalRunValue\": " << JsonEsc(WideToUtf8(s.originalRunValue)) << ",\n";
@@ -229,6 +240,17 @@ bool DeserializeBackupJson(const std::string& json, WindowsBackupState& out) {
     ExtractBoolField(json, "hadAccentColor", out.hadAccentColor);
     ExtractBoolField(json, "hadColorizationColor", out.hadColorizationColor);
     if (ExtractNumField(json, "hideIcons", n)) out.hideIcons = static_cast<uint32_t>(n);
+    if (ExtractNumField(json, "explorerCompactMode", n)) out.explorerCompactMode = static_cast<uint32_t>(n);
+    if (ExtractNumField(json, "explorerAutoCheckSelect", n)) out.explorerAutoCheckSelect = static_cast<uint32_t>(n);
+    if (ExtractNumField(json, "consoleForceV2", n)) out.consoleForceV2 = static_cast<uint32_t>(n);
+    if (ExtractNumField(json, "consoleWindowAlpha", n)) out.consoleWindowAlpha = static_cast<uint32_t>(n);
+    ExtractBoolField(json, "hadConsoleWindowAlpha", out.hadConsoleWindowAlpha);
+    if (ExtractNumField(json, "workLeft", n)) out.workLeft = static_cast<long>(static_cast<int64_t>(n));
+    if (ExtractNumField(json, "workTop", n)) out.workTop = static_cast<long>(static_cast<int64_t>(n));
+    if (ExtractNumField(json, "workRight", n)) out.workRight = static_cast<long>(static_cast<int64_t>(n));
+    if (ExtractNumField(json, "workBottom", n)) out.workBottom = static_cast<long>(static_cast<int64_t>(n));
+    ExtractBoolField(json, "hadWorkArea", out.hadWorkArea);
+    if (ExtractStrField(json, "wtSettingsOrigin", tmp)) out.wtSettingsOrigin = Utf8ToWide(tmp);
     if (ExtractStrField(json, "taskbarStuckRects3Hex", tmp)) out.taskbarStuckRects3 = HexToBytes(tmp);
     ExtractBoolField(json, "runEntryExisted", out.runEntryExisted);
     if (ExtractStrField(json, "originalRunValue", tmp)) out.originalRunValue = Utf8ToWide(tmp);
@@ -312,7 +334,19 @@ bool CaptureBackupIfNeeded() {
     s.hadAccentColor = RegReadDword(HKEY_CURRENT_USER, kDwm, L"AccentColor", s.accentColor);
     s.hadColorizationColor = RegReadDword(HKEY_CURRENT_USER, kDwm, L"ColorizationColor", s.colorizationColor);
 
-    RegReadDword(HKEY_CURRENT_USER, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", L"HideIcons", s.hideIcons);
+    const wchar_t* kAdv = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+    RegReadDword(HKEY_CURRENT_USER, kAdv, L"HideIcons", s.hideIcons);
+    RegReadDword(HKEY_CURRENT_USER, kAdv, L"UseCompactMode", s.explorerCompactMode);
+    RegReadDword(HKEY_CURRENT_USER, kAdv, L"AutoCheckSelect", s.explorerAutoCheckSelect);
+    RegReadDword(HKEY_CURRENT_USER, L"Console", L"ForceV2", s.consoleForceV2);
+    s.hadConsoleWindowAlpha = RegReadDword(HKEY_CURRENT_USER, L"Console", L"WindowAlpha", s.consoleWindowAlpha);
+
+    RECT wa{};
+    if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0)) {
+        s.hadWorkArea = true;
+        s.workLeft = wa.left; s.workTop = wa.top; s.workRight = wa.right; s.workBottom = wa.bottom;
+    }
+
     RegReadBinary(HKEY_CURRENT_USER, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StuckRects3", L"Settings", s.taskbarStuckRects3);
 
     for (const wchar_t* ck : kCursorKeys) {
@@ -366,7 +400,19 @@ bool RestoreOriginalWindowsState() {
     if (s.hadColorizationColor) RegWriteDword(HKEY_CURRENT_USER, kDwm, L"ColorizationColor", s.colorizationColor);
     else RegDeleteVal(HKEY_CURRENT_USER, kDwm, L"ColorizationColor");
 
-    RegWriteDword(HKEY_CURRENT_USER, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", L"HideIcons", s.hideIcons);
+    const wchar_t* kAdv = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+    RegWriteDword(HKEY_CURRENT_USER, kAdv, L"HideIcons", s.hideIcons);
+    RegWriteDword(HKEY_CURRENT_USER, kAdv, L"UseCompactMode", s.explorerCompactMode);
+    RegWriteDword(HKEY_CURRENT_USER, kAdv, L"AutoCheckSelect", s.explorerAutoCheckSelect);
+    RegWriteDword(HKEY_CURRENT_USER, L"Console", L"ForceV2", s.consoleForceV2);
+    if (s.hadConsoleWindowAlpha) RegWriteDword(HKEY_CURRENT_USER, L"Console", L"WindowAlpha", s.consoleWindowAlpha);
+    else RegDeleteVal(HKEY_CURRENT_USER, L"Console", L"WindowAlpha");
+
+    const std::wstring wtBak = GetLequDataDir() + L"\\wt_settings_backup.json";
+    if (!s.wtSettingsOrigin.empty() && fs::exists(wtBak)) {
+        CopyFileW(wtBak.c_str(), s.wtSettingsOrigin.c_str(), FALSE);
+        fs::remove(wtBak);
+    }
 
     if (!s.taskbarStuckRects3.empty()) {
         HKEY hKey = nullptr;
@@ -400,17 +446,23 @@ bool RestoreOriginalWindowsState() {
         RegWriteString(HKEY_CURRENT_USER, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run", L"LequOS", s.originalRunValue);
     }
 
-    // Ensure native Windows taskbar is visible again
+    // Ensure native Windows taskbar & work area are visible and unclipped again
     APPBARDATA abd{};
     abd.cbSize = sizeof(abd);
     abd.lParam = ABS_ALWAYSONTOP;
     SHAppBarMessage(ABM_SETSTATE, &abd);
 
     if (HWND tb = FindWindowW(L"Shell_TrayWnd", nullptr)) {
+        SetWindowRgn(tb, nullptr, TRUE);
         ShowWindow(tb, SW_SHOW);
     }
     if (HWND tb2 = FindWindowW(L"Shell_SecondaryTrayWnd", nullptr)) {
+        SetWindowRgn(tb2, nullptr, TRUE);
         ShowWindow(tb2, SW_SHOW);
+    }
+    if (s.hadWorkArea && s.workRight > s.workLeft && s.workBottom > s.workTop) {
+        RECT wa{ s.workLeft, s.workTop, s.workRight, s.workBottom };
+        SystemParametersInfoW(SPI_SETWORKAREA, 0, &wa, SPIF_SENDCHANGE);
     }
 
     SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, reinterpret_cast<LPARAM>(L"ImmersiveColorSet"));
