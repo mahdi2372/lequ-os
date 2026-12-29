@@ -1,0 +1,61 @@
+name: Build and Release Lequ OS
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC x64 Developer Environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure CMake (Ninja Release)
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build LequOS.exe and Tests
+        run: cmake --build build --config Release --parallel
+
+      - name: Run Core Unit Tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Verify Portable Binary Dependencies
+        run: |
+          dumpbin /dependents build\LequOS.exe
+          $size = (Get-Item build\LequOS.exe).Length
+          Write-Host "LequOS.exe size: $([math]::Round($size / 1MB, 2)) MB"
+
+      - name: Package Release Artifacts
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item build\LequOS.exe dist\LequOS.exe
+          $hash = (Get-FileHash dist\LequOS.exe -Algorithm SHA256).Hash
+          "$hash  LequOS.exe" | Out-File -Encoding ascii dist\LequOS.exe.sha256
+          Write-Host "SHA256: $hash"
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LequOS-win64
+          path: dist/
+
+      - name: Create or Update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v2.1.0-latest' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/') && format('Lequ OS {0}', github.ref_name) || 'Lequ OS v2.1.0 (Latest Build)' }}
+          generate_release_notes: true
+          files: |
+            dist/LequOS.exe
+            dist/LequOS.exe.sha256
