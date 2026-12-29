@@ -1,5 +1,6 @@
 #include "GlassRenderer.hpp"
 #include <shellapi.h>
+#include <commctrl.h>
 #include <commoncontrols.h>
 #include <shlobj.h>
 #include <algorithm>
@@ -37,7 +38,8 @@ IDWriteTextFormat* GlassRenderer::GetFormat(float size, DWRITE_FONT_WEIGHT weigh
             DWRITE_FONT_STRETCH_NORMAL, size, L"en-us", &fmt);
     }
     if (fmt) {
-        fmt->SetTrimming(DWRITE_TRIMMING{ DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0 }, nullptr);
+        DWRITE_TRIMMING trim{ DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0 };
+        fmt->SetTrimming(&trim, nullptr);
         formats_[key] = fmt;
     }
     return fmt.Get();
