@@ -283,8 +283,6 @@ void StudioWindow::HandleClick(int dipX, int dipY, AppConfig& cfg) {
             needsRedraw_ = true;
             return;
         }
-            return;
-        }
         // App rules rows starting at y = 148, 36px step
         for (size_t i = 0; i < std::min<size_t>(8, cfg.appRules.size()); ++i) {
             int ry = 148 + static_cast<int>(i) * 38;
