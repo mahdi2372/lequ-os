@@ -182,8 +182,28 @@ bool D3DContext::EndDraw(CompSurface& surf, bool commitDcomp) {
     return true;
 }
 
+float D3DContext::GetPrimaryMonitorDpiScale() {
+    HMONITOR prim = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+    if (HMODULE shcore = LoadLibraryW(L"shcore.dll")) {
+        using GetDpiForMonFn = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
+        auto fn = reinterpret_cast<GetDpiForMonFn>(GetProcAddress(shcore, "GetDpiForMonitor"));
+        if (fn) {
+            UINT dx = 96, dy = 96;
+            if (SUCCEEDED(fn(prim, 0 /*MDT_EFFECTIVE_DPI*/, &dx, &dy)) && dx >= 96) {
+                FreeLibrary(shcore);
+                return static_cast<float>(dx) / 96.0f;
+            }
+        }
+        FreeLibrary(shcore);
+    }
+    HDC hdc = GetDC(nullptr);
+    int logpx = hdc ? GetDeviceCaps(hdc, LOGPIXELSX) : 96;
+    if (hdc) ReleaseDC(nullptr, hdc);
+    return (logpx >= 96) ? (static_cast<float>(logpx) / 96.0f) : 1.0f;
+}
+
 float D3DContext::GetDpiScaleForWindow(HWND hwnd) {
-    if (!hwnd) return 1.0f;
+    if (!hwnd) return GetPrimaryMonitorDpiScale();
     HMODULE u32 = GetModuleHandleW(L"user32.dll");
     if (u32) {
         using GetDpiFn = UINT(WINAPI*)(HWND);
@@ -193,7 +213,7 @@ float D3DContext::GetDpiScaleForWindow(HWND hwnd) {
             if (dpi >= 96) return static_cast<float>(dpi) / 96.0f;
         }
     }
-    return 1.0f;
+    return GetPrimaryMonitorDpiScale();
 }
 
 void D3DContext::ApplyNativeGlassBackdrop(HWND hwnd, int cornerRadiusPx, bool darkMode, bool useAcrylic, bool isWin11) {
@@ -203,6 +223,15 @@ void D3DContext::ApplyNativeGlassBackdrop(HWND hwnd, int cornerRadiusPx, bool da
 
     BOOL dk = darkMode ? TRUE : FALSE;
     DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dk, sizeof(dk));
+
+    RECT rc{};
+    GetClientRect(hwnd, &rc);
+    if (cornerRadiusPx > 12 && rc.right > 0 && rc.bottom > 0) {
+        HRGN rgn = CreateRoundRectRgn(0, 0, rc.right + 1, rc.bottom + 1, cornerRadiusPx * 2, cornerRadiusPx * 2);
+        if (rgn) SetWindowRgn(hwnd, rgn, TRUE);
+    } else if (cornerRadiusPx == 0) {
+        SetWindowRgn(hwnd, nullptr, TRUE);
+    }
 
     if (isWin11) {
         DWORD corner = (cornerRadiusPx > 0) ? 2u : 1u; // DWMWCP_ROUND / DONOTROUND

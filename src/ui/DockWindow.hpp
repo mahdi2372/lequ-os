@@ -38,18 +38,22 @@ private:
         bool isFolderStack = false;
         bool isRunning = false;
         HWND runningHwnd = nullptr;
+        D2D1_RECT_F hitRc{};
         SpringFloat scaleSpring{ 1.0f, 1.0f, 0.0f, 280.0f, 24.0f };
         SpringFloat bounceSpring{ 0.0f, 0.0f, 0.0f, 240.0f, 18.0f };
     };
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     static LRESULT CALLBACK PreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    static LRESULT CALLBACK StackWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
     void HandleClick(int dipX, int dipY);
     void UpdateRunningState();
     void UpdateDwmPreview(int hoveredIndex, float itemCenterDipX, const ThemePreset& theme);
     void HideDwmPreview();
     void ShowFolderStackPopup(const DockItem& item, float itemCenterDipX);
+    void HideFolderStackPopup();
+    void RenderFolderStack(const ThemePreset& theme);
 
     HINSTANCE hInst_ = nullptr;
     D3DContext* ctx_ = nullptr;
@@ -65,6 +69,17 @@ private:
     HTHUMBNAIL dwmThumb_ = nullptr;
     HWND thumbSourceHwnd_ = nullptr;
     std::wstring previewTitle_;
+
+    HWND stackHwnd_ = nullptr;
+    CompSurface stackSurf_{};
+    bool stackOpen_ = false;
+    std::wstring stackFolder_;
+    struct StackEntry {
+        std::wstring name;
+        std::wstring fullPath;
+    };
+    std::vector<StackEntry> stackEntries_;
+    ThemePreset lastTheme_{};
 
     std::vector<DockItem> items_;
     int hoveredIndex_ = -1;

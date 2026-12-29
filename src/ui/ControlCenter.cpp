@@ -64,7 +64,7 @@ bool ControlCenter::Create(HINSTANCE hInst, D3DContext* ctx, GlassRenderer* glas
     MONITORINFO mi{};
     mi.cbSize = sizeof(mi);
     GetMonitorInfoW(prim, &mi);
-    float dpi = D3DContext::GetDpiScaleForWindow(GetDesktopWindow());
+    float dpi = D3DContext::GetPrimaryMonitorDpiScale();
 
     winW_ = static_cast<int>(368 * dpi);
     winH_ = static_cast<int>(478 * dpi);
@@ -76,7 +76,7 @@ bool ControlCenter::Create(HINSTANCE hInst, D3DContext* ctx, GlassRenderer* glas
         L"LequControlCenterClass", L"Lequ Control Center", WS_POPUP,
         x, y, winW_, winH_, nullptr, nullptr, hInst_, nullptr);
     if (!hwnd_) return false;
-    D3DContext::ApplyNativeGlassBackdrop(hwnd_, 24, false, true, hw.isWindows11);
+    D3DContext::ApplyNativeGlassBackdrop(hwnd_, 12, false, true, hw.isWindows11);
     return ctx_->CreateCompSurface(hwnd_, winW_, winH_, surf_);
 }
 
@@ -91,6 +91,7 @@ void ControlCenter::Toggle() {
         Hide();
         return;
     }
+    if (GetTickCount64() - lastClosedTick_ < 200) return;
     open_ = true;
     sessionRefreshTimer_ = 99.0f;
     needsRedraw_ = true;
@@ -101,6 +102,7 @@ void ControlCenter::Toggle() {
 }
 
 void ControlCenter::Hide() {
+    if (open_) lastClosedTick_ = GetTickCount64();
     open_ = false;
     draggingMaster_ = false;
     draggingAppIdx_ = -1;
@@ -186,13 +188,13 @@ void ControlCenter::UpdateAndRender(float dt, const AppConfig& cfg, const ThemeP
     if (!needsRedraw_) return;
     needsRedraw_ = false;
 
-    D3DContext::ApplyNativeGlassBackdrop(hwnd_, 24, theme.darkMode, true, hw.isWindows11);
+    D3DContext::ApplyNativeGlassBackdrop(hwnd_, 12, theme.darkMode, true, hw.isWindows11);
     if (!ctx_->BeginDraw(surf_)) return;
 
     float w = static_cast<float>(surf_.width) / surf_.dpiScale;
     float h = static_cast<float>(surf_.height) / surf_.dpiScale;
 
-    glass_->DrawLiquidGlassPanel({ 0.5f, 0.5f, w - 0.5f, h - 0.5f }, 24.0f, theme, 0.25f);
+    glass_->DrawLiquidGlassPanel({ 0.5f, 0.5f, w - 0.5f, h - 0.5f }, 12.0f, theme, 0.25f);
 
     const ColorF textMain = theme.darkMode ? ColorF{ 0.97f, 0.98f, 1.0f, 0.96f } : ColorF{ 0.08f, 0.12f, 0.20f, 0.96f };
     const ColorF textSub = theme.darkMode ? ColorF{ 0.78f, 0.86f, 0.96f, 0.78f } : ColorF{ 0.22f, 0.30f, 0.42f, 0.82f };

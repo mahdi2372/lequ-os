@@ -100,7 +100,7 @@ bool StudioWindow::Create(HINSTANCE hInst, D3DContext* ctx, GlassRenderer* glass
     MONITORINFO mi{};
     mi.cbSize = sizeof(mi);
     GetMonitorInfoW(prim, &mi);
-    float dpi = D3DContext::GetDpiScaleForWindow(GetDesktopWindow());
+    float dpi = D3DContext::GetPrimaryMonitorDpiScale();
 
     winW_ = static_cast<int>(740 * dpi);
     winH_ = static_cast<int>(520 * dpi);
@@ -112,7 +112,7 @@ bool StudioWindow::Create(HINSTANCE hInst, D3DContext* ctx, GlassRenderer* glass
         L"LequStudioClass", L"Lequ OS Studio", WS_POPUP,
         x, y, winW_, winH_, nullptr, nullptr, hInst_, nullptr);
     if (!hwnd_) return false;
-    D3DContext::ApplyNativeGlassBackdrop(hwnd_, 24, false, true, hw.isWindows11);
+    D3DContext::ApplyNativeGlassBackdrop(hwnd_, 12, false, true, hw.isWindows11);
     return ctx_->CreateCompSurface(hwnd_, winW_, winH_, surf_);
 }
 
@@ -151,6 +151,7 @@ void StudioWindow::HandleSliderDrag(int dipX, int dipY, AppConfig& cfg) {
             float t = std::clamp(static_cast<float>(dipX - 414) / 280.0f, 0.0f, 1.0f);
             target = minV + (maxV - minV) * t;
             needsRedraw_ = true;
+            if (cb_.onLiveThemePreview) cb_.onLiveThemePreview();
             return true;
         }
         return false;
@@ -259,10 +260,29 @@ void StudioWindow::HandleClick(int dipX, int dipY, AppConfig& cfg) {
         if (cb_.onConfigChanged) cb_.onConfigChanged();
         needsRedraw_ = true;
     } else if (activeTab_ == 3) {
-        if (dipY >= 72 && dipY <= 110 && dipX >= 212 && dipX <= 480) {
+        if (dipY >= 72 && dipY <= 110 && dipX >= 212 && dipX <= 460) {
             cfg.windowGlassifier = !cfg.windowGlassifier;
             if (cb_.onConfigChanged) cb_.onConfigChanged();
             needsRedraw_ = true;
+            return;
+        }
+        if (dipY >= 72 && dipY <= 110 && dipX >= 472 && dipX <= 698 && !lastExternalProc_.empty()) {
+            bool found = false;
+            for (auto& r : cfg.appRules) {
+                if (r.processName == lastExternalProc_) {
+                    r.mode = GlassRuleMode::ExcludeNative;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                if (cfg.appRules.size() >= 8) cfg.appRules.pop_back();
+                cfg.appRules.insert(cfg.appRules.begin(), { lastExternalProc_, GlassRuleMode::ExcludeNative });
+            }
+            if (cb_.onConfigChanged) cb_.onConfigChanged();
+            needsRedraw_ = true;
+            return;
+        }
             return;
         }
         // App rules rows starting at y = 148, 36px step
@@ -298,13 +318,15 @@ void StudioWindow::HandleClick(int dipX, int dipY, AppConfig& cfg) {
 }
 
 void StudioWindow::UpdateAndRender(float totalTime, AppConfig& cfg, const ThemePreset& theme, const HardwareInfo& hw,
-                                   double avgGpuMs, float cpuPct, float ramPct, bool zeroFlashActive, bool occluded) {
+                                   double avgGpuMs, float cpuPct, float ramPct, bool zeroFlashActive, bool occluded,
+                                   const std::wstring& lastExternalProc) {
     boundCfg_ = &cfg;
     zeroFlashActive_ = zeroFlashActive;
     lastGpuMs_ = avgGpuMs;
     lastCpu_ = cpuPct;
     lastRam_ = ramPct;
     lastOccluded_ = occluded;
+    if (!lastExternalProc.empty()) lastExternalProc_ = lastExternalProc;
 
     if (!open_ || !hwnd_ || !ctx_ || !glass_) return;
 
@@ -319,14 +341,14 @@ void StudioWindow::UpdateAndRender(float totalTime, AppConfig& cfg, const ThemeP
     if (!needsRedraw_) return;
     needsRedraw_ = false;
 
-    D3DContext::ApplyNativeGlassBackdrop(hwnd_, 24, theme.darkMode, true, hw.isWindows11);
+    D3DContext::ApplyNativeGlassBackdrop(hwnd_, 12, theme.darkMode, true, hw.isWindows11);
     if (!ctx_->BeginDraw(surf_)) return;
 
     auto* dc = ctx_->D2DContext();
     float w = static_cast<float>(surf_.width) / surf_.dpiScale;
     float h = static_cast<float>(surf_.height) / surf_.dpiScale;
 
-    glass_->DrawLiquidGlassPanel({ 0.5f, 0.5f, w - 0.5f, h - 0.5f }, 24.0f, theme, 0.25f);
+    glass_->DrawLiquidGlassPanel({ 0.5f, 0.5f, w - 0.5f, h - 0.5f }, 12.0f, theme, 0.25f);
 
     const ColorF textMain = theme.darkMode ? ColorF{ 0.97f, 0.99f, 1.0f, 0.96f } : ColorF{ 0.08f, 0.12f, 0.20f, 0.96f };
     const ColorF textSub = theme.darkMode ? ColorF{ 0.78f, 0.86f, 0.96f, 0.78f } : ColorF{ 0.22f, 0.30f, 0.42f, 0.80f };
@@ -437,9 +459,11 @@ void StudioWindow::UpdateAndRender(float totalTime, AppConfig& cfg, const ThemeP
         glass_->DrawTextStr(L"Shortcuts: Alt+Space Spotlight  •  Win+Alt+L Launchpad  •  Win+Alt+Z Zen  •  Win+Alt+V Clipboard  •  Win+Alt+Arrows Snap",
                             { 212, 376, 698, 434 }, 11.5f, DWRITE_FONT_WEIGHT_NORMAL, textSub);
     } else if (activeTab_ == 3) {
-        glass_->DrawGlassButton({ 212, 72, 480, 110 }, 12.0f,
+        glass_->DrawGlassButton({ 212, 72, 460, 110 }, 11.0f,
                                 cfg.windowGlassifier ? L"Global Window Glassifier: ON" : L"Global Window Glassifier: OFF",
-                                theme, false, cfg.windowGlassifier, 13.0f);
+                                theme, false, cfg.windowGlassifier, 12.5f);
+        std::wstring addBtn = lastExternalProc_.empty() ? L"+ Add Last Active App" : (L"+ Exclude " + lastExternalProc_);
+        glass_->DrawGlassButton({ 472, 72, 698, 110 }, 11.0f, addBtn, theme, false, false, 12.0f);
         glass_->DrawTextStr(L"Per-App Rules (Click a row to cycle Glass / Fast Border / Excluded):",
                             { 212, 120, 698, 142 }, 12.0f, DWRITE_FONT_WEIGHT_MEDIUM, textSub);
 

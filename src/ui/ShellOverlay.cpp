@@ -198,24 +198,7 @@ void ShellOverlay::OpenLaunchpad() {
     ClearThumbnails();
     mode_ = ShellMode::Launchpad;
     if (index_) {
-        auto all = index_->Query(L"", 30);
-        gridApps_.clear();
-        for (const auto& e : all) {
-            if (e.kind == SpotlightEntry::Kind::App) gridApps_.push_back(e);
-        }
-        // If empty query returned commands, fallback to querying space/common letters or populate from index
-        if (gridApps_.empty()) {
-            const wchar_t* seeds[] = { L"e", L"a", L"s", L"c", L"t", L"w", L"m" };
-            for (const wchar_t* sd : seeds) {
-                for (auto& e : index_->Query(sd, 10)) {
-                    if (e.kind == SpotlightEntry::Kind::App) {
-                        bool dup = false;
-                        for (const auto& ex : gridApps_) if (ex.title == e.title) { dup = true; break; }
-                        if (!dup) gridApps_.push_back(e);
-                    }
-                }
-            }
-        }
+        gridApps_ = index_->GetAllApps(20);
     }
     alphaSpring_.target = 1.0f;
     needsRedraw_ = true;

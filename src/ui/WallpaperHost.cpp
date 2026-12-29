@@ -1,6 +1,7 @@
 #include "WallpaperHost.hpp"
 #include "vs_fullscreen.h"
 #include "ps_liquid_wallpaper.h"
+#include "ps_blit.h"
 #include <d3dcompiler.h>
 #include <shellapi.h>
 #include <algorithm>
@@ -48,11 +49,19 @@ HWND WallpaperHost::FindWallpaperParent() const {
         }
     } search;
     EnumWindows(Search::EnumProc, reinterpret_cast<LPARAM>(&search));
-    if (search.workerW) return search.workerW;
+    if (search.workerW) {
+        ShowWindow(search.workerW, SW_SHOWNOACTIVATE);
+        return search.workerW;
+    }
 
-    // Windows 11 24H2 raised-desktop hierarchy: WorkerW lives as a child of Progman
+    // Windows 11 24H2 raised-desktop hierarchy: WorkerW lives inside Progman; ensure it sits behind SHELLDLL_DefView
+    HWND defView = FindWindowExW(progman, nullptr, L"SHELLDLL_DefView", nullptr);
     HWND childWorker = FindWindowExW(progman, nullptr, L"WorkerW", nullptr);
-    if (childWorker) return childWorker;
+    if (childWorker) {
+        ShowWindow(childWorker, SW_SHOWNOACTIVATE);
+        if (defView) SetWindowPos(childWorker, defView, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        return childWorker;
+    }
 
     return progman;
 }
@@ -72,9 +81,8 @@ bool WallpaperHost::Init(HINSTANCE hInst, D3DContext* ctx, const AppConfig& cfg,
     auto* dev = ctx_->Device();
     if (FAILED(dev->CreateVertexShader(g_vsFullscreen, sizeof(g_vsFullscreen), nullptr, &vs_))) return false;
     if (FAILED(dev->CreatePixelShader(g_psLiquidWallpaper, sizeof(g_psLiquidWallpaper), nullptr, &psWallpaper_))) return false;
+    if (FAILED(dev->CreatePixelShader(g_psBlit, sizeof(g_psBlit), nullptr, &psBlit_))) return false;
 
-    // Simple linear copy shader isn't even needed if KawaseBlurPass downsamples/upsamples or we copy directly;
-    // KawaseBlurPass uses g_psKawaseUp / Down and we can also use ID3D11DeviceContext::CopyResource / Stretch or Kawase!
     kawase_.Init(dev);
 
     D3D11_BUFFER_DESC bd{};
@@ -181,21 +189,36 @@ bool WallpaperHost::CreateWallpaperTargets(const AppConfig& cfg, const HardwareI
             if (defView) SetWindowPos(mt.hwnd, defView, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
 
-        // Swapchain matches adaptive shaderW x shaderH and uses DXGI_SCALING_STRETCH
-        // so the GPU hardware bilinear scaler upscales cleanly to the full monitor at zero extra cost!
+        // Offscreen adaptive resolution render target (0.35x .. 1.0x for low-end GPU speed)
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = static_cast<UINT>(mt.shaderW);
+        td.Height = static_cast<UINT>(mt.shaderH);
+        td.MipLevels = 1;
+        td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        if (SUCCEEDED(ctx_->Device()->CreateTexture2D(&td, nullptr, &mt.offscreenTex))) {
+            ctx_->Device()->CreateRenderTargetView(mt.offscreenTex.Get(), nullptr, &mt.offscreenRtv);
+            ctx_->Device()->CreateShaderResourceView(mt.offscreenTex.Get(), nullptr, &mt.offscreenSrv);
+        }
+
+        // Native-size swapchain (100% compatible with FLIP_DISCARD and DISCARD fallback on all Intel/AMD/NVIDIA GPUs)
         DXGI_SWAP_CHAIN_DESC1 scDesc{};
-        scDesc.Width = static_cast<UINT>(mt.shaderW);
-        scDesc.Height = static_cast<UINT>(mt.shaderH);
+        scDesc.Width = static_cast<UINT>(mt.winW);
+        scDesc.Height = static_cast<UINT>(mt.winH);
         scDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
         scDesc.SampleDesc.Count = 1;
         scDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
         scDesc.BufferCount = 2;
-        scDesc.Scaling = DXGI_SCALING_STRETCH;
+        scDesc.Scaling = DXGI_SCALING_NONE;
         scDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 
         if (FAILED(ctx_->DxgiFactory()->CreateSwapChainForHwnd(ctx_->Device(), mt.hwnd, &scDesc, nullptr, nullptr, &mt.swapChain))) {
             scDesc.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
             scDesc.BufferCount = 1;
+            scDesc.Scaling = DXGI_SCALING_STRETCH;
             ctx_->DxgiFactory()->CreateSwapChainForHwnd(ctx_->Device(), mt.hwnd, &scDesc, nullptr, nullptr, &mt.swapChain);
         }
 
@@ -350,18 +373,51 @@ void WallpaperHost::RenderTick(float dt, float totalTime, const AppConfig& cfg, 
             devCtx->Unmap(cb_.Get(), 0);
         }
 
-        D3D11_VIEWPORT vp{ 0, 0, static_cast<float>(mt.shaderW), static_cast<float>(mt.shaderH), 0.0f, 1.0f };
-        devCtx->RSSetViewports(1, &vp);
+        // 1. Render fluid shader to adaptive offscreen target
+        D3D11_VIEWPORT vpShader{ 0, 0, static_cast<float>(mt.shaderW), static_cast<float>(mt.shaderH), 0.0f, 1.0f };
+        devCtx->RSSetViewports(1, &vpShader);
         devCtx->IASetInputLayout(nullptr);
         devCtx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         devCtx->VSSetShader(vs_.Get(), nullptr, 0);
         devCtx->PSSetShader(psWallpaper_.Get(), nullptr, 0);
         devCtx->PSSetConstantBuffers(0, 1, cb_.GetAddressOf());
-        devCtx->OMSetRenderTargets(1, mt.backbufferRtv.GetAddressOf(), nullptr);
-        devCtx->Draw(3, 0);
-        devCtx->OMSetRenderTargets(0, nullptr, nullptr);
 
-        mt.swapChain->Present(0, 0);
+        if (mt.offscreenRtv && mt.offscreenSrv && psBlit_) {
+            ID3D11ShaderResourceView* nullSrv = nullptr;
+            devCtx->PSSetShaderResources(0, 1, &nullSrv);
+            devCtx->OMSetRenderTargets(1, mt.offscreenRtv.GetAddressOf(), nullptr);
+            devCtx->Draw(3, 0);
+            devCtx->OMSetRenderTargets(0, nullptr, nullptr);
+
+            // Optional dual-pass Kawase softening when blurStrength > 0.55 on Lite+
+            ID3D11ShaderResourceView* finalSrv = mt.offscreenSrv.Get();
+            if (theme.blurStrength > 0.55f && tier >= RenderTier::Lite) {
+                finalSrv = kawase_.Blur(devCtx, finalSrv, mt.shaderW, mt.shaderH, std::min(2, TierKawasePasses(tier)));
+            }
+
+            // 2. Upscale blit onto native swapchain backbuffer
+            D3D11_VIEWPORT vpOut{ 0, 0, static_cast<float>(mt.winW), static_cast<float>(mt.winH), 0.0f, 1.0f };
+            devCtx->RSSetViewports(1, &vpOut);
+            devCtx->OMSetRenderTargets(1, mt.backbufferRtv.GetAddressOf(), nullptr);
+            devCtx->PSSetShader(psBlit_.Get(), nullptr, 0);
+            devCtx->PSSetSamplers(0, 1, linearClamp_.GetAddressOf());
+            devCtx->PSSetShaderResources(0, 1, &finalSrv);
+            devCtx->Draw(3, 0);
+            devCtx->PSSetShaderResources(0, 1, &nullSrv);
+            devCtx->OMSetRenderTargets(0, nullptr, nullptr);
+        } else {
+            D3D11_VIEWPORT vpOut{ 0, 0, static_cast<float>(mt.winW), static_cast<float>(mt.winH), 0.0f, 1.0f };
+            devCtx->RSSetViewports(1, &vpOut);
+            devCtx->OMSetRenderTargets(1, mt.backbufferRtv.GetAddressOf(), nullptr);
+            devCtx->Draw(3, 0);
+            devCtx->OMSetRenderTargets(0, nullptr, nullptr);
+        }
+
+        HRESULT phr = mt.swapChain->Present(0, 0);
+        if (phr == DXGI_ERROR_DEVICE_REMOVED || phr == DXGI_ERROR_DEVICE_RESET) {
+            CreateWallpaperTargets(cfg, hw);
+            break;
+        }
         anyRendered = true;
     }
 

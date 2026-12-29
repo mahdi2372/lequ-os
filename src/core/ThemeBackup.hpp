@@ -36,6 +36,7 @@ struct WindowsBackupState {
     std::wstring originalRunValue;
 
     std::wstring winlogonShell = L"explorer.exe";
+    std::wstring winlogonUserinit = L"C:\\Windows\\system32\\userinit.exe,";
     bool modifiedWinlogonShell = false;
     bool activeSessionFlag = false;
 };

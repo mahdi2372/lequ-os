@@ -47,6 +47,7 @@ public:
     bool EndDraw(CompSurface& surf, bool commitDcomp = true);
 
     static float GetDpiScaleForWindow(HWND hwnd);
+    static float GetPrimaryMonitorDpiScale();
     static void ApplyNativeGlassBackdrop(HWND hwnd, int cornerRadiusPx, bool darkMode, bool useAcrylic, bool isWin11);
 
 private:

@@ -10,6 +10,7 @@ namespace lequ {
 
 struct StudioCallbacks {
     std::function<void()> onConfigChanged;
+    std::function<void()> onLiveThemePreview;
     std::function<void()> onRunBenchmark;
     std::function<void()> onSyncWallpaper;
     std::function<void(bool enable)> onToggleZeroFlash;
@@ -27,7 +28,8 @@ public:
     bool IsOpen() const { return open_; }
 
     void UpdateAndRender(float totalTime, AppConfig& cfg, const ThemePreset& theme, const HardwareInfo& hw,
-                         double avgGpuMs, float cpuPct, float ramPct, bool zeroFlashActive, bool occluded);
+                         double avgGpuMs, float cpuPct, float ramPct, bool zeroFlashActive, bool occluded,
+                         const std::wstring& lastExternalProc = L"");
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -54,6 +56,7 @@ private:
     float lastRam_ = 0.0f;
     bool lastOccluded_ = false;
     float perfRedrawTimer_ = 0.0f;
+    std::wstring lastExternalProc_;
 
     int winW_ = 740;
     int winH_ = 520;

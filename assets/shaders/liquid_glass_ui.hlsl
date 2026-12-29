@@ -51,3 +51,8 @@ float4 PSKawaseUp(VSOut input) : SV_Target
     sum += gTex0.Sample(gLinearClamp, uv + float2(-halfpx.x, -halfpx.y)) * 2.0f;
     return sum / 12.0f;
 }
+
+float4 PSBlit(VSOut input) : SV_Target
+{
+    return float4(gTex0.Sample(gLinearClamp, input.uv).rgb, 1.0f);
+}

@@ -38,6 +38,7 @@ private:
     HWND hwnd_ = nullptr;
     CompSurface surf_{};
     bool open_ = false;
+    ULONGLONG lastClosedTick_ = 0;
     bool clipboardMode_ = false;
     std::wstring query_;
     std::vector<SpotlightEntry> results_;

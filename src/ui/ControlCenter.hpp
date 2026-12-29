@@ -47,6 +47,7 @@ private:
     HWND hwnd_ = nullptr;
     CompSurface surf_{};
     bool open_ = false;
+    ULONGLONG lastClosedTick_ = 0;
     bool draggingMaster_ = false;
     int draggingAppIdx_ = -1;
     bool needsRedraw_ = true;

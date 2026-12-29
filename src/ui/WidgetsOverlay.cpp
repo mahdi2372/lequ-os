@@ -9,6 +9,54 @@ namespace lequ {
 
 WidgetsOverlay* WidgetsOverlay::s_inst_ = nullptr;
 
+namespace {
+struct NoteEditorCtx {
+    std::wstring text;
+    bool saved = false;
+    HWND editHwnd = nullptr;
+};
+
+LRESULT CALLBACK NoteEditWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    auto* ctx = reinterpret_cast<NoteEditorCtx*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    switch (msg) {
+        case WM_CREATE: {
+            auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
+            ctx = reinterpret_cast<NoteEditorCtx*>(cs->lpCreateParams);
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(ctx));
+            ctx->editHwnd = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", ctx->text.c_str(),
+                                            WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN,
+                                            14, 14, 312, 140, hwnd, reinterpret_cast<HMENU>(101), cs->hInstance, nullptr);
+            CreateWindowExW(0, L"BUTTON", L"Save Note", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
+                            140, 166, 92, 30, hwnd, reinterpret_cast<HMENU>(IDOK), cs->hInstance, nullptr);
+            CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE,
+                            240, 166, 86, 30, hwnd, reinterpret_cast<HMENU>(IDCANCEL), cs->hInstance, nullptr);
+            SetFocus(ctx->editHwnd);
+            return 0;
+        }
+        case WM_COMMAND:
+            if (LOWORD(wp) == IDOK && ctx) {
+                int len = GetWindowTextLengthW(ctx->editHwnd);
+                std::wstring buf(static_cast<size_t>(len + 1), L'\0');
+                GetWindowTextW(ctx->editHwnd, buf.data(), len + 1);
+                buf.resize(static_cast<size_t>(len));
+                ctx->text = std::move(buf);
+                ctx->saved = true;
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            if (LOWORD(wp) == IDCANCEL) {
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            break;
+        case WM_CLOSE:
+            DestroyWindow(hwnd);
+            return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+} // namespace
+
 LRESULT CALLBACK WidgetsOverlay::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     auto* self = s_inst_;
     if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
@@ -18,6 +66,43 @@ LRESULT CALLBACK WidgetsOverlay::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
             return 1;
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
+        case WM_LBUTTONDBLCLK: {
+            float scale = D3DContext::GetDpiScaleForWindow(hwnd);
+            int dy = static_cast<int>(static_cast<short>(HIWORD(lp)) / scale);
+            if (self->activeLayout_ && self->cachedCfg_.widgets.showStickyNote &&
+                dy >= self->cachedCfg_.widgets.noteY - 56 && dy <= self->cachedCfg_.widgets.noteY + 66) {
+                WNDCLASSEXW wc{};
+                wc.cbSize = sizeof(wc);
+                wc.hInstance = self->hInst_;
+                wc.lpfnWndProc = NoteEditWndProc;
+                wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+                wc.lpszClassName = L"LequNoteEditorClass";
+                RegisterClassExW(&wc);
+
+                NoteEditorCtx nctx{ self->activeLayout_->stickyNoteText, false, nullptr };
+                HWND ed = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"LequNoteEditorClass",
+                                          L"Edit Lequ Quick Note", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+                                          CW_USEDEFAULT, CW_USEDEFAULT, 356, 244, nullptr, nullptr, self->hInst_, &nctx);
+                if (ed) {
+                    MSG m{};
+                    while (IsWindow(ed)) {
+                        BOOL gr = GetMessageW(&m, nullptr, 0, 0);
+                        if (gr <= 0) {
+                            if (gr == 0) PostQuitMessage(static_cast<int>(m.wParam));
+                            break;
+                        }
+                        TranslateMessage(&m);
+                        DispatchMessageW(&m);
+                    }
+                    if (nctx.saved && self->activeLayout_) {
+                        self->activeLayout_->stickyNoteText = std::move(nctx.text);
+                        self->needsRedraw_ = true;
+                        if (self->onLayoutChanged_) self->onLayoutChanged_(*self->activeLayout_);
+                    }
+                }
+            }
+            return 0;
+        }
         case WM_LBUTTONDOWN: {
             float scale = D3DContext::GetDpiScaleForWindow(hwnd);
             int dx = static_cast<int>(static_cast<short>(LOWORD(lp)) / scale);
@@ -56,6 +141,7 @@ bool WidgetsOverlay::Create(HINSTANCE hInst, D3DContext* ctx, GlassRenderer* gla
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
+    wc.style = CS_DBLCLKS;
     wc.hInstance = hInst_;
     wc.lpfnWndProc = WndProc;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
@@ -66,7 +152,7 @@ bool WidgetsOverlay::Create(HINSTANCE hInst, D3DContext* ctx, GlassRenderer* gla
     MONITORINFO mi{};
     mi.cbSize = sizeof(mi);
     GetMonitorInfoW(prim, &mi);
-    float dpi = D3DContext::GetDpiScaleForWindow(GetDesktopWindow());
+    float dpi = D3DContext::GetPrimaryMonitorDpiScale();
 
     // Left desktop widget column (sits cleanly behind active app windows!)
     winW_ = static_cast<int>(310 * dpi);

@@ -155,6 +155,9 @@ void AudioEngine::Init(bool enableLoopback) {
     if (!loopbackThread_.joinable()) {
         loopbackThread_ = std::thread(&AudioEngine::LoopbackThreadProc, this);
     }
+    if (!mediaThread_.joinable()) {
+        mediaThread_ = std::thread(&AudioEngine::MediaThreadProc, this);
+    }
 }
 
 void AudioEngine::Shutdown() {
@@ -162,6 +165,9 @@ void AudioEngine::Shutdown() {
     loopbackEnabled_ = false;
     if (loopbackThread_.joinable()) {
         loopbackThread_.join();
+    }
+    if (mediaThread_.joinable()) {
+        mediaThread_.join();
     }
     PlaySoundW(nullptr, nullptr, 0);
 }
@@ -512,71 +518,86 @@ NowPlayingInfo AudioEngine::GetNowPlaying() const {
     return nowPlaying_;
 }
 
-void AudioEngine::PollMediaState() {
+void AudioEngine::MediaThreadProc() {
+    winrt::init_apartment(winrt::apartment_type::multi_threaded);
     using namespace winrt::Windows::Media::Control;
-    try {
-        auto mgr = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
-        auto session = mgr.GetCurrentSession();
-        if (!session) {
-            std::lock_guard<std::mutex> lk(mediaMtx_);
-            nowPlaying_ = NowPlayingInfo{};
-            return;
+
+    while (running_) {
+        try {
+            auto mgr = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
+            auto session = mgr.GetCurrentSession();
+            if (!session) {
+                std::lock_guard<std::mutex> lk(mediaMtx_);
+                nowPlaying_ = NowPlayingInfo{};
+            } else {
+                auto pb = session.GetPlaybackInfo();
+                auto props = session.TryGetMediaPropertiesAsync().get();
+                NowPlayingInfo info;
+                info.valid = true;
+                info.isPlaying = (pb.PlaybackStatus() == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
+                info.title = std::wstring(props.Title());
+                info.artist = std::wstring(props.Artist());
+                if (info.title.empty()) info.valid = false;
+                std::lock_guard<std::mutex> lk(mediaMtx_);
+                nowPlaying_ = std::move(info);
+            }
+        } catch (...) {
+            // WinRT SMTC unavailable on legacy/stripped builds
         }
-        auto pb = session.GetPlaybackInfo();
-        auto props = session.TryGetMediaPropertiesAsync().get();
-        NowPlayingInfo info;
-        info.valid = true;
-        info.isPlaying = (pb.PlaybackStatus() == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
-        info.title = std::wstring(props.Title());
-        info.artist = std::wstring(props.Artist());
-        if (info.title.empty()) info.valid = false;
-        std::lock_guard<std::mutex> lk(mediaMtx_);
-        nowPlaying_ = std::move(info);
-    } catch (...) {
-        // WinRT SMTC unavailable on stripped/legacy builds; ignore safely
+        for (int i = 0; i < 12 && running_; ++i) Sleep(100);
     }
+    winrt::uninit_apartment();
 }
 
 void AudioEngine::MediaPlayPause() {
-    using namespace winrt::Windows::Media::Control;
-    try {
-        auto mgr = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
-        if (auto s = mgr.GetCurrentSession()) {
-            s.TryTogglePlayPauseAsync().get();
-            PollMediaState();
-            return;
-        }
-    } catch (...) {}
-    keybd_event(VK_MEDIA_PLAY_PAUSE, 0, 0, 0);
-    keybd_event(VK_MEDIA_PLAY_PAUSE, 0, KEYEVENTF_KEYUP, 0);
+    std::thread([]() {
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        try {
+            auto mgr = winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
+            if (auto s = mgr.GetCurrentSession()) {
+                s.TryTogglePlayPauseAsync().get();
+                winrt::uninit_apartment();
+                return;
+            }
+        } catch (...) {}
+        winrt::uninit_apartment();
+        keybd_event(VK_MEDIA_PLAY_PAUSE, 0, 0, 0);
+        keybd_event(VK_MEDIA_PLAY_PAUSE, 0, KEYEVENTF_KEYUP, 0);
+    }).detach();
 }
 
 void AudioEngine::MediaNext() {
-    using namespace winrt::Windows::Media::Control;
-    try {
-        auto mgr = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
-        if (auto s = mgr.GetCurrentSession()) {
-            s.TrySkipNextAsync().get();
-            PollMediaState();
-            return;
-        }
-    } catch (...) {}
-    keybd_event(VK_MEDIA_NEXT_TRACK, 0, 0, 0);
-    keybd_event(VK_MEDIA_NEXT_TRACK, 0, KEYEVENTF_KEYUP, 0);
+    std::thread([]() {
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        try {
+            auto mgr = winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
+            if (auto s = mgr.GetCurrentSession()) {
+                s.TrySkipNextAsync().get();
+                winrt::uninit_apartment();
+                return;
+            }
+        } catch (...) {}
+        winrt::uninit_apartment();
+        keybd_event(VK_MEDIA_NEXT_TRACK, 0, 0, 0);
+        keybd_event(VK_MEDIA_NEXT_TRACK, 0, KEYEVENTF_KEYUP, 0);
+    }).detach();
 }
 
 void AudioEngine::MediaPrev() {
-    using namespace winrt::Windows::Media::Control;
-    try {
-        auto mgr = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
-        if (auto s = mgr.GetCurrentSession()) {
-            s.TrySkipPreviousAsync().get();
-            PollMediaState();
-            return;
-        }
-    } catch (...) {}
-    keybd_event(VK_MEDIA_PREV_TRACK, 0, 0, 0);
-    keybd_event(VK_MEDIA_PREV_TRACK, 0, KEYEVENTF_KEYUP, 0);
+    std::thread([]() {
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        try {
+            auto mgr = winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
+            if (auto s = mgr.GetCurrentSession()) {
+                s.TrySkipPreviousAsync().get();
+                winrt::uninit_apartment();
+                return;
+            }
+        } catch (...) {}
+        winrt::uninit_apartment();
+        keybd_event(VK_MEDIA_PREV_TRACK, 0, 0, 0);
+        keybd_event(VK_MEDIA_PREV_TRACK, 0, KEYEVENTF_KEYUP, 0);
+    }).detach();
 }
 
 } // namespace lequ

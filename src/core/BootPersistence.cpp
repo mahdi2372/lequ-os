@@ -168,11 +168,11 @@ bool BootPersistence::SetAutoStartEnabled(bool enabled) {
 bool BootPersistence::IsZeroFlashShellEnabled() {
     DWORD type = 0, size = 0;
     const wchar_t* key = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon";
-    if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"Shell", RRF_RT_REG_SZ, &type, nullptr, &size) != ERROR_SUCCESS || size == 0) {
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"Userinit", RRF_RT_REG_SZ, &type, nullptr, &size) != ERROR_SUCCESS || size == 0) {
         return false;
     }
     std::wstring buf(size / sizeof(wchar_t), L'\0');
-    if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"Shell", RRF_RT_REG_SZ, &type, buf.data(), &size) != ERROR_SUCCESS) {
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"Userinit", RRF_RT_REG_SZ, &type, buf.data(), &size) != ERROR_SUCCESS) {
         return false;
     }
     return buf.find(L"LequOS.exe") != std::wstring::npos;
@@ -181,6 +181,9 @@ bool BootPersistence::IsZeroFlashShellEnabled() {
 bool BootPersistence::ApplyWinlogonShellDirect(bool enable) {
     if (!IsProcessElevated()) return false;
     const wchar_t* key = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon";
+    wchar_t sysDirBuf[MAX_PATH]{};
+    GetSystemDirectoryW(sysDirBuf, MAX_PATH);
+    const std::wstring defaultUserinit = std::wstring(sysDirBuf) + L"\\userinit.exe,";
 
     if (enable) {
         const std::wstring sysDir = GetLequProgramDataDir();
@@ -193,23 +196,56 @@ bool BootPersistence::ApplyWinlogonShellDirect(bool enable) {
         }
         if (!fs::exists(dst, ec)) return false;
 
-        std::wstring shellCmd = L"\"" + dst + L"\" --shell-boot";
+        // Keep Shell=explorer.exe untouched so Explorer always launches full Desktop/Taskbar/Start!
+        // Place LequOS --userinit BEFORE userinit.exe so the curtain renders before Explorer draws a single pixel.
+        std::wstring val = L"\"" + dst + L"\" --userinit," + defaultUserinit;
         HKEY hKey = nullptr;
         if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, key, 0, KEY_SET_VALUE, &hKey) != ERROR_SUCCESS) return false;
-        LONG r = RegSetValueExW(hKey, L"Shell", 0, REG_SZ,
-                                reinterpret_cast<const BYTE*>(shellCmd.c_str()),
-                                static_cast<DWORD>((shellCmd.size() + 1) * sizeof(wchar_t)));
+        LONG r = RegSetValueExW(hKey, L"Userinit", 0, REG_SZ,
+                                reinterpret_cast<const BYTE*>(val.c_str()),
+                                static_cast<DWORD>((val.size() + 1) * sizeof(wchar_t)));
         RegCloseKey(hKey);
         return r == ERROR_SUCCESS;
     } else {
         HKEY hKey = nullptr;
         if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, key, 0, KEY_SET_VALUE, &hKey) != ERROR_SUCCESS) return false;
+        LONG r = RegSetValueExW(hKey, L"Userinit", 0, REG_SZ,
+                                reinterpret_cast<const BYTE*>(defaultUserinit.c_str()),
+                                static_cast<DWORD>((defaultUserinit.size() + 1) * sizeof(wchar_t)));
+        // Also ensure Shell was never left non-default from any earlier version
         const std::wstring defShell = L"explorer.exe";
-        LONG r = RegSetValueExW(hKey, L"Shell", 0, REG_SZ,
-                                reinterpret_cast<const BYTE*>(defShell.c_str()),
-                                static_cast<DWORD>((defShell.size() + 1) * sizeof(wchar_t)));
+        RegSetValueExW(hKey, L"Shell", 0, REG_SZ,
+                       reinterpret_cast<const BYTE*>(defShell.c_str()),
+                       static_cast<DWORD>((defShell.size() + 1) * sizeof(wchar_t)));
         RegCloseKey(hKey);
         return r == ERROR_SUCCESS;
+    }
+}
+
+int BootPersistence::RunUserinitShim() {
+    if (IsShiftEmergencyBypassHeld()) return 0;
+
+    HANDLE evt = CreateEventW(nullptr, TRUE, FALSE, L"Local\\LequOS_CurtainVisible");
+    std::wstring exe = GetExePath();
+    std::wstring cmd = L"\"" + exe + L"\" --shell-boot";
+
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        // Wait max 450ms for curtain window to be painted before Winlogon continues to userinit.exe
+        if (evt) WaitForSingleObject(evt, 450);
+    }
+    if (evt) CloseHandle(evt);
+    return 0;
+}
+
+void BootPersistence::SignalCurtainVisible() {
+    if (HANDLE evt = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\LequOS_CurtainVisible")) {
+        SetEvent(evt);
+        CloseHandle(evt);
     }
 }
 

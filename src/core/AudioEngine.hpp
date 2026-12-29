@@ -54,15 +54,15 @@ public:
     bool SetAppSessionVolume(unsigned long pid, float v);
     bool SetAppSessionMuted(unsigned long pid, bool muted);
 
-    // Windows SMTC Now Playing
+    // Windows SMTC Now Playing (non-blocking: polled on MTA worker thread)
     NowPlayingInfo GetNowPlaying() const;
     void MediaPlayPause();
     void MediaNext();
     void MediaPrev();
-    void PollMediaState();
 
 private:
     void LoopbackThreadProc();
+    void MediaThreadProc();
     void BuildSoundsOnce();
 
     std::vector<uint8_t> wavChime_;
@@ -76,6 +76,7 @@ private:
     std::atomic<float> mid_{ 0.0f };
     std::atomic<float> high_{ 0.0f };
     std::thread loopbackThread_;
+    std::thread mediaThread_;
 
     mutable std::mutex mediaMtx_;
     NowPlayingInfo nowPlaying_{};

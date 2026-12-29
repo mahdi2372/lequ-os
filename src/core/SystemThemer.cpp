@@ -187,8 +187,8 @@ void SystemThemer::ApplyGlassCursors(bool enable, const ThemePreset& theme) {
 }
 
 bool SystemThemer::SyncNativeWallpaperAndLockScreen(const ThemePreset& theme, int width, int height) {
-    width = std::clamp(width, 640, 2560);
-    height = std::clamp(height, 480, 1440);
+    width = std::clamp(width, 640, 1280);
+    height = std::clamp(height, 360, 720);
 
     // Render crisp fluid liquid-glass gradient snapshot into BGRA buffer (CPU fast path once per theme change)
     std::vector<uint8_t> bgra(static_cast<size_t>(width) * height * 4);

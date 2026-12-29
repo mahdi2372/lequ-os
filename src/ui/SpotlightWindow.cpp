@@ -86,7 +86,7 @@ bool SpotlightWindow::Create(HINSTANCE hInst, D3DContext* ctx, GlassRenderer* gl
     MONITORINFO mi{};
     mi.cbSize = sizeof(mi);
     GetMonitorInfoW(prim, &mi);
-    float dpi = D3DContext::GetDpiScaleForWindow(GetDesktopWindow());
+    float dpi = D3DContext::GetPrimaryMonitorDpiScale();
 
     winW_ = static_cast<int>(640 * dpi);
     winH_ = static_cast<int>(460 * dpi);
@@ -98,7 +98,7 @@ bool SpotlightWindow::Create(HINSTANCE hInst, D3DContext* ctx, GlassRenderer* gl
         L"LequSpotlightClass", L"Lequ Spotlight", WS_POPUP,
         x, y, winW_, winH_, nullptr, nullptr, hInst_, nullptr);
     if (!hwnd_) return false;
-    D3DContext::ApplyNativeGlassBackdrop(hwnd_, 24, false, true, hw.isWindows11);
+    D3DContext::ApplyNativeGlassBackdrop(hwnd_, 12, false, true, hw.isWindows11);
     return ctx_->CreateCompSurface(hwnd_, winW_, winH_, surf_);
 }
 
@@ -125,6 +125,8 @@ void SpotlightWindow::RefreshResults() {
 }
 
 void SpotlightWindow::OpenSpotlight() {
+    if (open_) { Close(); return; }
+    if (GetTickCount64() - lastClosedTick_ < 200) return;
     clipboardMode_ = false;
     query_.clear();
     RefreshResults();
@@ -136,6 +138,8 @@ void SpotlightWindow::OpenSpotlight() {
 }
 
 void SpotlightWindow::OpenClipboardHistory() {
+    if (open_ && clipboardMode_) { Close(); return; }
+    if (GetTickCount64() - lastClosedTick_ < 200) return;
     clipboardMode_ = true;
     query_.clear();
     RefreshResults();
@@ -147,6 +151,7 @@ void SpotlightWindow::OpenClipboardHistory() {
 }
 
 void SpotlightWindow::Close() {
+    if (open_) lastClosedTick_ = GetTickCount64();
     open_ = false;
     if (hwnd_) ShowWindow(hwnd_, SW_HIDE);
 }
@@ -166,12 +171,12 @@ void SpotlightWindow::Render(float timeSec, const ThemePreset& theme, const Hard
     if (!needsRedraw_) return;
     needsRedraw_ = false;
 
-    D3DContext::ApplyNativeGlassBackdrop(hwnd_, 24, theme.darkMode, true, hw.isWindows11);
+    D3DContext::ApplyNativeGlassBackdrop(hwnd_, 12, theme.darkMode, true, hw.isWindows11);
     if (!ctx_->BeginDraw(surf_)) return;
 
     float w = static_cast<float>(surf_.width) / surf_.dpiScale;
     float h = static_cast<float>(surf_.height) / surf_.dpiScale;
-    glass_->DrawLiquidGlassPanel({ 0.5f, 0.5f, w - 0.5f, h - 0.5f }, 24.0f, theme, 0.35f);
+    glass_->DrawLiquidGlassPanel({ 0.5f, 0.5f, w - 0.5f, h - 0.5f }, 12.0f, theme, 0.35f);
 
     const ColorF textMain = theme.darkMode ? ColorF{ 0.97f, 0.98f, 1.0f, 0.96f } : ColorF{ 0.08f, 0.12f, 0.20f, 0.96f };
     const ColorF textSub = theme.darkMode ? ColorF{ 0.78f, 0.86f, 0.96f, 0.76f } : ColorF{ 0.22f, 0.30f, 0.42f, 0.80f };

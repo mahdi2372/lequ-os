@@ -25,6 +25,30 @@ LRESULT CALLBACK DockWindow::PreviewWndProc(HWND hwnd, UINT msg, WPARAM wp, LPAR
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+LRESULT CALLBACK DockWindow::StackWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    auto* self = s_inst_;
+    if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
+    if (msg == WM_ERASEBKGND) return 1;
+    if (msg == WM_KILLFOCUS) {
+        self->HideFolderStackPopup();
+        return 0;
+    }
+    if (msg == WM_LBUTTONUP) {
+        float scale = D3DContext::GetDpiScaleForWindow(hwnd);
+        int dipY = static_cast<int>(static_cast<short>(HIWORD(lp)) / scale);
+        int idx = (dipY - 42) / 34;
+        if (idx >= 0 && idx < static_cast<int>(self->stackEntries_.size())) {
+            std::wstring p = self->stackEntries_[idx].fullPath;
+            self->HideFolderStackPopup();
+            ShellExecuteW(nullptr, L"open", p.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        } else {
+            self->HideFolderStackPopup();
+        }
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
 LRESULT CALLBACK DockWindow::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     auto* self = s_inst_;
     if (!self) return DefWindowProcW(hwnd, msg, wp, lp);
@@ -81,14 +105,21 @@ bool DockWindow::Create(HINSTANCE hInst, D3DContext* ctx, GlassRenderer* glass, 
     wcPrev.lpszClassName = L"LequDockPreviewClass";
     RegisterClassExW(&wcPrev);
 
+    WNDCLASSEXW wcStack{};
+    wcStack.cbSize = sizeof(wcStack);
+    wcStack.hInstance = hInst_;
+    wcStack.lpfnWndProc = StackWndProc;
+    wcStack.hCursor = LoadCursorW(nullptr, IDC_HAND);
+    wcStack.lpszClassName = L"LequDockStackClass";
+    RegisterClassExW(&wcStack);
+
     HMONITOR prim = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO mi{};
     mi.cbSize = sizeof(mi);
     GetMonitorInfoW(prim, &mi);
-    float dpi = 1.0f;
-    if (HWND d = GetDesktopWindow()) dpi = D3DContext::GetDpiScaleForWindow(d);
+    float dpi = D3DContext::GetPrimaryMonitorDpiScale();
 
-    winW_ = static_cast<int>(820 * dpi);
+    winW_ = std::min<int>(mi.rcMonitor.right - mi.rcMonitor.left - 16, static_cast<int>(920 * dpi));
     winH_ = static_cast<int>(112 * dpi);
     winX_ = mi.rcMonitor.left + ((mi.rcMonitor.right - mi.rcMonitor.left) - winW_) / 2;
     winY_ = mi.rcMonitor.bottom - winH_ - static_cast<int>(6 * dpi);
@@ -107,8 +138,19 @@ bool DockWindow::Create(HINSTANCE hInst, D3DContext* ctx, GlassRenderer* glass, 
         L"LequDockPreviewClass", L"", WS_POPUP,
         0, 0, pw, ph, nullptr, nullptr, hInst_, nullptr);
     if (previewHwnd_) {
-        D3DContext::ApplyNativeGlassBackdrop(previewHwnd_, 18, false, true, hw.isWindows11);
+        D3DContext::ApplyNativeGlassBackdrop(previewHwnd_, 12, false, true, hw.isWindows11);
         ctx_->CreateCompSurface(previewHwnd_, pw, ph, previewSurf_);
+    }
+
+    int sw = static_cast<int>(280 * dpi);
+    int sh = static_cast<int>(330 * dpi);
+    stackHwnd_ = CreateWindowExW(
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP,
+        L"LequDockStackClass", L"", WS_POPUP,
+        0, 0, sw, sh, nullptr, nullptr, hInst_, nullptr);
+    if (stackHwnd_) {
+        D3DContext::ApplyNativeGlassBackdrop(stackHwnd_, 12, false, true, hw.isWindows11);
+        ctx_->CreateCompSurface(stackHwnd_, sw, sh, stackSurf_);
     }
 
     return true;
@@ -116,10 +158,13 @@ bool DockWindow::Create(HINSTANCE hInst, D3DContext* ctx, GlassRenderer* glass, 
 
 void DockWindow::Shutdown() {
     HideDwmPreview();
+    HideFolderStackPopup();
     if (ctx_) {
+        ctx_->DestroyCompSurface(stackSurf_);
         ctx_->DestroyCompSurface(previewSurf_);
         ctx_->DestroyCompSurface(surf_);
     }
+    if (stackHwnd_) { DestroyWindow(stackHwnd_); stackHwnd_ = nullptr; }
     if (previewHwnd_) { DestroyWindow(previewHwnd_); previewHwnd_ = nullptr; }
     if (hwnd_) { DestroyWindow(hwnd_); hwnd_ = nullptr; }
     s_inst_ = nullptr;
@@ -271,13 +316,84 @@ void DockWindow::UpdateDwmPreview(int hoveredIndex, float itemCenterDipX, const 
     }
 }
 
+void DockWindow::HideFolderStackPopup() {
+    stackOpen_ = false;
+    if (stackHwnd_ && IsWindowVisible(stackHwnd_)) ShowWindow(stackHwnd_, SW_HIDE);
+}
+
+void DockWindow::ShowFolderStackPopup(const DockItem& item, float itemCenterDipX) {
+    if (!stackHwnd_ || !ctx_ || !glass_) return;
+    if (stackOpen_ && stackFolder_ == item.target) {
+        HideFolderStackPopup();
+        return;
+    }
+
+    stackFolder_ = item.target;
+    stackEntries_.clear();
+    std::error_code ec;
+    if (fs::exists(item.target, ec)) {
+        for (const auto& entry : fs::directory_iterator(item.target, fs::directory_options::skip_permission_denied, ec)) {
+            if (stackEntries_.size() >= 7) break;
+            std::wstring nm = entry.path().filename().wstring();
+            if (!nm.empty() && nm[0] != L'.') {
+                stackEntries_.push_back({ nm, entry.path().wstring() });
+            }
+        }
+    }
+    stackEntries_.push_back({ L"↗ Open Folder in Explorer", item.target });
+
+    HMONITOR prim = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    GetMonitorInfoW(prim, &mi);
+
+    float dpi = surf_.dpiScale;
+    int px = std::clamp(winX_ + static_cast<int>(itemCenterDipX * dpi) - stackSurf_.width / 2,
+                        static_cast<int>(mi.rcMonitor.left + 8),
+                        static_cast<int>(mi.rcMonitor.right - stackSurf_.width - 8));
+    int py = winY_ - stackSurf_.height - static_cast<int>(6 * dpi);
+    stackOpen_ = true;
+    HideDwmPreview();
+    D3DContext::ApplyNativeGlassBackdrop(stackHwnd_, 12, lastTheme_.darkMode, true, hw_.isWindows11);
+    SetWindowPos(stackHwnd_, HWND_TOPMOST, px, py, stackSurf_.width, stackSurf_.height, SWP_SHOWWINDOW);
+    SetForegroundWindow(stackHwnd_);
+    RenderFolderStack(lastTheme_);
+}
+
+void DockWindow::RenderFolderStack(const ThemePreset& theme) {
+    if (!stackOpen_ || !stackHwnd_ || !ctx_->BeginDraw(stackSurf_)) return;
+    float w = static_cast<float>(stackSurf_.width) / stackSurf_.dpiScale;
+    float h = static_cast<float>(stackSurf_.height) / stackSurf_.dpiScale;
+    glass_->DrawLiquidGlassPanel({ 0.5f, 0.5f, w - 0.5f, h - 0.5f }, 12.0f, theme, 0.25f);
+    ColorF tc = theme.darkMode ? ColorF{ 0.96f, 0.98f, 1.0f, 0.95f } : ColorF{ 0.08f, 0.12f, 0.20f, 0.95f };
+    glass_->DrawTextStr(L"Folder Stack", { 16.0f, 10.0f, w - 16.0f, 34.0f }, 13.5f, DWRITE_FONT_WEIGHT_BOLD, tc);
+
+    for (size_t i = 0; i < stackEntries_.size(); ++i) {
+        float y = 42.0f + static_cast<float>(i) * 34.0f;
+        glass_->DrawGlassButton({ 12.0f, y, w - 12.0f, y + 30.0f }, 9.0f, stackEntries_[i].name, theme, false,
+                                i + 1 == stackEntries_.size(), 12.0f);
+    }
+    ctx_->EndDraw(stackSurf_);
+}
+
 void DockWindow::HandleClick(int dipX, int dipY) {
-    if (hoveredIndex_ < 0 || hoveredIndex_ >= static_cast<int>(items_.size())) return;
-    DockItem& item = items_[hoveredIndex_];
+    int clicked = hoveredIndex_;
+    for (size_t i = 0; i < items_.size(); ++i) {
+        if (items_[i].isSeparator) continue;
+        const auto& rc = items_[i].hitRc;
+        if (dipX >= rc.left - 4.0f && dipX <= rc.right + 4.0f && dipY >= rc.top - 10.0f && dipY <= rc.bottom + 14.0f) {
+            clicked = static_cast<int>(i);
+            break;
+        }
+    }
+    if (clicked < 0 || clicked >= static_cast<int>(items_.size())) return;
+    DockItem& item = items_[clicked];
     if (item.isSeparator) return;
     item.bounceSpring.velocity = 12.0f;
 
-    if (item.target == L"builtin:launchpad") {
+    if (item.isFolderStack) {
+        ShowFolderStackPopup(item, (item.hitRc.left + item.hitRc.right) * 0.5f);
+    } else if (item.target == L"builtin:launchpad") {
         if (cb_.onLaunchpad) cb_.onLaunchpad();
     } else if (item.target == L"builtin:studio") {
         if (cb_.onOpenStudio) cb_.onOpenStudio();
@@ -292,6 +408,7 @@ void DockWindow::HandleClick(int dipX, int dipY) {
 }
 
 void DockWindow::UpdateAndRender(float dt, float totalTime, const AppConfig& cfg, const ThemePreset& theme, const HardwareInfo& hw) {
+    lastTheme_ = theme;
     if (!visible_ || !hwnd_ || !ctx_ || !glass_) return;
 
     if (lastDark_ != theme.darkMode) {
@@ -404,7 +521,7 @@ void DockWindow::UpdateAndRender(float dt, float totalTime, const AppConfig& cfg
     float drawX = capLeft + capsulePad;
 
     for (size_t i = 0; i < items_.size(); ++i) {
-        const auto& it = items_[i];
+        auto& it = items_[i];
         if (it.isSeparator) {
             ComPtr<ID2D1SolidColorBrush> sepBr;
             dc->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, theme.darkMode ? 0.22f : 0.45f), &sepBr);
@@ -422,6 +539,7 @@ void DockWindow::UpdateAndRender(float dt, float totalTime, const AppConfig& cfg
 
         // Soft icon glass capsule backing
         D2D1_RECT_F iconRc = { ix, iy, ix + sz, iy + sz };
+        it.hitRc = iconRc;
         if (it.target == L"builtin:launchpad" || it.target == L"builtin:studio") {
             glass_->DrawLiquidGlassPanel(iconRc, sz * 0.26f, theme, (hoveredIndex_ == static_cast<int>(i)) ? 0.8f : 0.3f);
             if (it.target == L"builtin:studio") {

@@ -332,6 +332,12 @@ std::vector<std::wstring> SpotlightIndex::GetClipboardHistory() const {
     return { clipboard_.begin(), clipboard_.end() };
 }
 
+std::vector<SpotlightEntry> SpotlightIndex::GetAllApps(size_t maxCount) const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    size_t n = std::min(maxCount, apps_.size());
+    return { apps_.begin(), apps_.begin() + n };
+}
+
 std::vector<SpotlightEntry> SpotlightIndex::Query(const std::wstring& input, size_t maxResults) const {
     std::vector<SpotlightEntry> out;
     std::wstring q = ToLower(Trim(input));

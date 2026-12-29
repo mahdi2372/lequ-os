@@ -194,6 +194,7 @@ std::string SerializeBackupJson(const WindowsBackupState& s) {
     os << "  \"runEntryExisted\": " << (s.runEntryExisted ? "true" : "false") << ",\n";
     os << "  \"originalRunValue\": " << JsonEsc(WideToUtf8(s.originalRunValue)) << ",\n";
     os << "  \"winlogonShell\": " << JsonEsc(WideToUtf8(s.winlogonShell)) << ",\n";
+    os << "  \"winlogonUserinit\": " << JsonEsc(WideToUtf8(s.winlogonUserinit)) << ",\n";
     os << "  \"modifiedWinlogonShell\": " << (s.modifiedWinlogonShell ? "true" : "false") << ",\n";
     os << "  \"activeSessionFlag\": " << (s.activeSessionFlag ? "true" : "false") << ",\n";
     os << "  \"cursors\": [\n";
@@ -232,6 +233,7 @@ bool DeserializeBackupJson(const std::string& json, WindowsBackupState& out) {
     ExtractBoolField(json, "runEntryExisted", out.runEntryExisted);
     if (ExtractStrField(json, "originalRunValue", tmp)) out.originalRunValue = Utf8ToWide(tmp);
     if (ExtractStrField(json, "winlogonShell", tmp)) out.winlogonShell = Utf8ToWide(tmp);
+    if (ExtractStrField(json, "winlogonUserinit", tmp)) out.winlogonUserinit = Utf8ToWide(tmp);
     ExtractBoolField(json, "modifiedWinlogonShell", out.modifiedWinlogonShell);
     ExtractBoolField(json, "activeSessionFlag", out.activeSessionFlag);
 
@@ -323,6 +325,8 @@ bool CaptureBackupIfNeeded() {
     s.runEntryExisted = RegReadString(HKEY_CURRENT_USER, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run", L"LequOS", s.originalRunValue);
     RegReadString(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", L"Shell", s.winlogonShell);
     if (s.winlogonShell.empty()) s.winlogonShell = L"explorer.exe";
+    RegReadString(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", L"Userinit", s.winlogonUserinit);
+    if (s.winlogonUserinit.empty()) s.winlogonUserinit = L"C:\\Windows\\system32\\userinit.exe,";
 
     return SaveBackupState(s);
 }

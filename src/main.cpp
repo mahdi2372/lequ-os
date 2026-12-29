@@ -152,6 +152,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     bool isShellBoot = false;
+    bool isUserinit = false;
     bool isAutostart = false;
     bool isRestoreCli = false;
     bool isEnableZF = false;
@@ -159,6 +160,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
 
     for (int i = 1; i < argc; ++i) {
         if (wcscmp(argv[i], L"--shell-boot") == 0) isShellBoot = true;
+        else if (wcscmp(argv[i], L"--userinit") == 0) isUserinit = true;
         else if (wcscmp(argv[i], L"--autostart") == 0) isAutostart = true;
         else if (wcscmp(argv[i], L"--restore") == 0) isRestoreCli = true;
         else if (wcscmp(argv[i], L"--enable-zero-flash") == 0) isEnableZF = true;
@@ -166,6 +168,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     }
     if (argv) LocalFree(argv);
 
+    if (isUserinit) return BootPersistence::RunUserinitShim();
     if (isEnableZF) return BootPersistence::ApplyWinlogonShellDirect(true) ? 0 : 1;
     if (isDisableZF) return BootPersistence::ApplyWinlogonShellDirect(false) ? 0 : 1;
 
@@ -181,14 +184,17 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     }
 
     if (isShellBoot && BootPersistence::IsShiftEmergencyBypassHeld()) {
+        BootPersistence::SignalCurtainVisible();
         BootPersistence::SpawnExplorerBehindCurtain();
         return 0;
     }
 
     HANDLE hMutex = CreateMutexW(nullptr, TRUE, L"Local\\LequOS_SingleInstance_v2");
     if (hMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
-        if (HWND existing = FindWindowW(L"LequTrayMsgWindow", L"LequOS_TrayHost")) {
-            PostMessageW(existing, WM_LEQU_SHOW_STUDIO, 0, 0);
+        if (!isAutostart && !isShellBoot) {
+            if (HWND existing = FindWindowW(L"LequTrayMsgWindow", L"LequOS_TrayHost")) {
+                PostMessageW(existing, WM_LEQU_SHOW_STUDIO, 0, 0);
+            }
         }
         CloseHandle(hMutex);
         return 0;
@@ -221,14 +227,17 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         splash.SetStatusText(isShellBoot ? L"Lequ OS Instant Boot…" : L"Infusing Liquid Glass Experience…", 0.20f);
         splash.ShowImmediate();
         splash.RenderFrame(0.05f, activeTheme, 1.0f);
+        if (isShellBoot) BootPersistence::SignalCurtainVisible();
         if (!fastReveal) audio.PlayBootChime(cfg.glassSounds);
+    } else if (isShellBoot) {
+        BootPersistence::SignalCurtainVisible();
     }
 
     if (isShellBoot) {
         BootPersistence::SpawnExplorerBehindCurtain();
         splash.SetStatusText(L"Preparing Desktop Shell…", 0.42f);
         splash.RenderFrame(0.25f, activeTheme, 1.0f);
-        BootPersistence::WaitForExplorerReady(4500);
+        BootPersistence::WaitForExplorerReady(5000);
     }
 
     // Snapshot original Windows state safely & apply system transformations
@@ -246,7 +255,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     if (cfg.syncNativeWallpaper) {
         ThemePreset snapTheme = activeTheme;
         std::thread([snapTheme]() {
-            SystemThemer::SyncNativeWallpaperAndLockScreen(snapTheme, 1920, 1080);
+            SystemThemer::SyncNativeWallpaperAndLockScreen(snapTheme, 1280, 720);
         }).detach();
     }
 
@@ -384,6 +393,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
 
     studio.Create(hInst, &d3d, &glass, hw, StudioCallbacks{
         [&]() { applyLiveConfig(); },
+        [&]() { activeTheme = ResolveActiveTheme(cfg); },
         [&]() {
             RenderTier best = RecommendTierFromFrameTimeMs(wallpaper.AverageGpuFrameMs(), hw);
             cfg.preferredTier = best;
@@ -391,7 +401,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
             topBar.ShowOsdToast(std::wstring(L"PC Optimized → ") + TierDisplayName(best), 1.0f);
         },
         [&]() {
-            if (SystemThemer::SyncNativeWallpaperAndLockScreen(activeTheme, 1920, 1080)) {
+            if (SystemThemer::SyncNativeWallpaperAndLockScreen(activeTheme, 1280, 720)) {
                 topBar.ShowOsdToast(L"Synced Native Wallpaper & Lock Screen", 1.0f);
             }
         },
@@ -464,6 +474,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     int activeCorner = -1;
     float cornerDwell = 0.0f;
     bool cornerFired = false;
+    std::wstring lastExternalProc;
 
     while (running) {
         MSG msg{};
@@ -484,7 +495,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         dt = std::clamp(dt, 0.001f, 0.05f);
         totalTime += dt;
 
-        // 1-second telemetry & SMTC media polling
+        // 1-second telemetry & external app tracker (SMTC runs non-blocking in AudioEngine thread)
         slowSampleTimer += dt;
         if (slowSampleTimer >= 1.0f) {
             float sampleDt = slowSampleTimer;
@@ -498,7 +509,13 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
                 stats.usedRamGB = static_cast<float>(ms.ullTotalPhys - ms.ullAvailPhys) / (1024.0f * 1024.0f * 1024.0f);
             }
             netSampler.SampleKBps(sampleDt, stats.netDownKBps, stats.netUpKBps);
-            audio.PollMediaState();
+
+            if (HWND fg = GetForegroundWindow()) {
+                std::wstring pn = WindowGlassifier::GetWindowProcessName(fg);
+                if (!pn.empty() && pn != L"lequos.exe" && pn != L"explorer.exe") {
+                    lastExternalProc = std::move(pn);
+                }
+            }
         }
 
         glassSweepTimer += dt;
@@ -563,7 +580,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         shellOverlay.UpdateAndRender(dt, totalTime, cfg, activeTheme, hw, media);
         studio.UpdateAndRender(totalTime, cfg, activeTheme, hw, wallpaper.AverageGpuFrameMs(),
                                stats.cpuPct, stats.ramPct, BootPersistence::IsZeroFlashShellEnabled(),
-                               wallpaper.IsOccludedPaused());
+                               wallpaper.IsOccludedPaused(), lastExternalProc);
         snapper.Update(cfg, activeTheme, topBar.IsVisible(), dock.IsVisible());
 
         // Gentle cooperative frame sleep (16ms active, 32ms when wallpaper occluded/Eco)

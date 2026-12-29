@@ -132,8 +132,7 @@ bool TopBarWindow::Create(HINSTANCE hInst, D3DContext* ctx, GlassRenderer* glass
     const int mx = mi.rcMonitor.left;
     const int my = mi.rcMonitor.top;
 
-    float scale = 1.0f;
-    if (HWND desk = GetDesktopWindow()) scale = D3DContext::GetDpiScaleForWindow(desk);
+    float scale = D3DContext::GetPrimaryMonitorDpiScale();
     const int pillH = static_cast<int>(34 * scale);
     const int margin = static_cast<int>(14 * scale);
     const int leftW = static_cast<int>(136 * scale);
@@ -266,6 +265,7 @@ void TopBarWindow::UpdateAndRender(float dt, float totalTime, const AppConfig& c
             center_.w = targetPxW;
             center_.x = mi.rcMonitor.left + ((mi.rcMonitor.right - mi.rcMonitor.left) - center_.w) / 2;
             SetWindowPos(center_.hwnd, HWND_TOPMOST, center_.x, center_.y, center_.w, center_.h, SWP_NOACTIVATE);
+            D3DContext::ApplyNativeGlassBackdrop(center_.hwnd, center_.h / 2, theme.darkMode, true, hw.isWindows11);
             ctx_->ResizeCompSurface(center_.surf, center_.w, center_.h, center_.surf.dpiScale);
         }
 

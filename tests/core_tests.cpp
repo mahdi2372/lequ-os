@@ -42,6 +42,7 @@ int main() {
     bak.wallpaper = L"C:\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg";
     bak.appsUseLightTheme = 1;
     bak.taskbarStuckRects3 = { 0x30, 0x00, 0xAA, 0xFF };
+    bak.winlogonUserinit = L"C:\\Windows\\system32\\userinit.exe,";
     bak.cursors.push_back({ L"Arrow", L"%SystemRoot%\\Cursors\\aero_arrow.cur", true });
 
     std::string bakJson = SerializeBackupJson(bak);
@@ -50,6 +51,7 @@ int main() {
     assert(bak2.valid == true);
     assert(bak2.wallpaper == bak.wallpaper);
     assert(bak2.taskbarStuckRects3 == bak.taskbarStuckRects3);
+    assert(bak2.winlogonUserinit == bak.winlogonUserinit);
     assert(bak2.cursors.size() == 1 && bak2.cursors[0].valueName == L"Arrow");
 
     // 4. Test Spotlight Math & Unit Converter

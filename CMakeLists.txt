@@ -30,12 +30,14 @@ compile_hlsl_header("${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/liquid_wallpaper
 compile_hlsl_header("${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/liquid_wallpaper.hlsl" PSMain ps_5_0 g_psLiquidWallpaper "${SHADER_GEN_DIR}/ps_liquid_wallpaper.h")
 compile_hlsl_header("${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/liquid_glass_ui.hlsl" PSKawaseDown ps_5_0 g_psKawaseDown "${SHADER_GEN_DIR}/ps_kawase_down.h")
 compile_hlsl_header("${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/liquid_glass_ui.hlsl" PSKawaseUp ps_5_0 g_psKawaseUp "${SHADER_GEN_DIR}/ps_kawase_up.h")
+compile_hlsl_header("${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/liquid_glass_ui.hlsl" PSBlit ps_5_0 g_psBlit "${SHADER_GEN_DIR}/ps_blit.h")
 
 set(GENERATED_SHADERS
     "${SHADER_GEN_DIR}/vs_fullscreen.h"
     "${SHADER_GEN_DIR}/ps_liquid_wallpaper.h"
     "${SHADER_GEN_DIR}/ps_kawase_down.h"
     "${SHADER_GEN_DIR}/ps_kawase_up.h"
+    "${SHADER_GEN_DIR}/ps_blit.h"
 )
 
 set(CORE_SOURCES
